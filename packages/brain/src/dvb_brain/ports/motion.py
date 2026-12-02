@@ -42,20 +42,23 @@ class MotionPort(Protocol):
         """
         ...
 
-    async def set_max_speed(self, max_speed: float) -> bool:
+    async def set_max_speed(self, max_speed: float | None) -> bool:
         """Change the max speed of the running GOTO, which goes on without stopping (ADR 0003).
 
-        The port sends the GOTO again, same target and same move_id, with this max_speed: the
-        board slows down (or speeds up) along the straight line. During a turn of the GOTO, or
-        with the target more than 10 degrees off, the board brakes to a stop, then goes on. Each
-        MOVE resets the block detection of the board: call it when the speed changes, not at
-        every lidar scan. Only a GOTO: STRAIGHT and ROTATE_BY are relative, and sent again they
-        would start over from the measured pose.
-        Return False and send nothing when no GOTO runs, once stop() has been called during it,
-        or after stop(URGENT): a stopped move never starts again. The check and the send are not
-        separated by an await, so a resend never follows a stop(). Never waits for the board, and
-        raises only ValueError when max_speed is not finite or <= 0, which the board would
-        ignore or read as its own limit.
+        The port sends the GOTO again, same target and same move_id, with the lower of max_speed
+        and the max_speed the GOTO had in move() (no bound when it was 0, the board limit): a
+        GOTO backwards never goes over reverse_max_speed (ADR 0014, ADR 0015). None gives the
+        GOTO its own max_speed back. The board slows down (or speeds up) along the straight
+        line. During a turn of the GOTO, or with the target more than 10 degrees off, the board
+        brakes to a stop, then goes on. Each MOVE resets the block detection of the board: the
+        port sends nothing when the speed does not change, and the avoidance calls it when its
+        speed step changes, not at every lidar scan. Only a GOTO: STRAIGHT and ROTATE_BY are
+        relative, and sent again they would start over from the measured pose.
+        Return True while the GOTO runs, at that speed; False, sending nothing, when no GOTO
+        runs, once stop() has been called during it, or after stop(URGENT): a stopped move never
+        starts again. The check and the send are not separated by an await, so a resend never
+        follows a stop(). Never waits for the board, and raises only ValueError when max_speed
+        is not finite or <= 0, which the board would ignore or read as its own limit.
         """
         ...
 

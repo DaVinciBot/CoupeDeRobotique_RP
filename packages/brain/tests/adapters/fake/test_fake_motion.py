@@ -367,14 +367,16 @@ async def test_a_new_speed_keeps_the_contact_ahead(clock: FakeClock, motion: Fak
     assert_pose(task.result().pose, START.x + 0.3, START.y, START.theta)
 
 
-async def test_a_higher_speed_shortens_the_goto(clock: FakeClock, motion: FakeMotion) -> None:
+async def test_the_speed_given_back_shortens_the_goto(clock: FakeClock, motion: FakeMotion) -> None:
     # 0.25 m/s over 1 m would take 4.5 s. From 0.5 s on: 0.5 s up to 0.5 m/s, 1 s at 0.5 m/s,
     # 1 s down, so it ends at 3 s.
-    goto = MoveCommand(MoveKind.GOTO, x=START.x + 1.0, y=START.y, max_speed=0.25, max_accel=0.5)
+    goto = MoveCommand(MoveKind.GOTO, x=START.x + 1.0, y=START.y, max_speed=0.5, max_accel=0.5)
     task = asyncio.create_task(motion.move(goto))
+    await clock.advance(0)
+    assert await motion.set_max_speed(0.25)
     await clock.advance(0.5)  # at 0.25 m/s after 0.0625 m
 
-    assert await motion.set_max_speed(0.5)
+    assert await motion.set_max_speed(None)
     await clock.advance(1.0)
     assert last(motion).v == pytest.approx(0.5)
 
