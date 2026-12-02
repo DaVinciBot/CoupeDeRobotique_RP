@@ -113,8 +113,8 @@ async def test_an_opponent_behind_does_not_stop_a_robot_going_forward(
     assert fake_motion.speed_changes == []
 
 
-@pytest.mark.parametrize(("distance", "stopped"), [(0.25, True), (0.35, False)])
-async def test_a_turn_on_the_spot_watches_the_disc_it_sweeps(
+@pytest.mark.parametrize(("distance", "stopped"), [(0.25, True), (0.45, False)])
+async def test_a_turn_on_the_spot_watches_the_zone_it_sweeps(
     clock: FakeClock,
     fake_motion: FakeMotion,
     fake_lidar: FakeLidar,
@@ -122,7 +122,9 @@ async def test_a_turn_on_the_spot_watches_the_disc_it_sweeps(
     distance: float,
     stopped: bool,
 ) -> None:
-    # Edge 0.15 m from the centre: in the disc of 0.18 m; 0.25 m: out of it
+    # The disc of 0.18 m, and the band where a straight line may start, 0.229 m long and 0.18 m
+    # wide each way, which turns with the robot: its corners sweep 0.291 m. An edge 0.15 m from
+    # the centre is in the zone; 0.35 m, out of it.
     fake_lidar.tracks_at = lambda _now: (opponent(START.x + distance),)
     await clock.advance(0.2)
     task = asyncio.create_task(fake_motion.move(MoveCommand(MoveKind.ROTATE_BY, theta=3.0)))

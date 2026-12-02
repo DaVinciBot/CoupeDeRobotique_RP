@@ -84,7 +84,16 @@ def test_the_zone_is_a_disc_around_a_robot_that_turns_on_the_spot() -> None:
     for angle in (0.0, math.pi / 3, math.pi, -2.0):
         edge = POSE.position + Vec2(math.cos(angle), math.sin(angle)) * (RADIUS + 0.03 - MM)
         assert zone.covers(Point(edge.x, edge.y))
-    assert zone.bounds[2] < 1.0 + zone_length(0.0)
+
+
+@pytest.mark.parametrize("omega", [0.0, 2.0])
+def test_a_robot_still_or_turning_may_start_a_straight_line_either_way(omega: float) -> None:
+    # The status shows v = 0 when a straight line starts: the worst case of ADR 0015 still holds
+    zone = safety_zone(Pose(1.0, 1.0, math.pi / 2), 0.0, omega, RADIUS, SETTINGS.margin, SETTINGS)
+
+    _, min_y, _, max_y = zone.bounds
+    assert (min_y, max_y) == pytest.approx((1.0 - zone_length(0.0), 1.0 + zone_length(0.0)))
+    assert not zone.covers(Point(1.0 + RADIUS + 0.03 + 0.02, 1.0))  # sideways, the disc only
 
 
 # decide: stop
@@ -97,6 +106,15 @@ def test_an_opponent_just_in_the_zone_stops_the_robot_and_one_just_out_does_not(
 
     assert decide(POSE, 0.5, 0.0, (just_in,), (), (), RADIUS, SETTINGS).stop == (just_in,)
     assert decide(POSE, 0.5, 0.0, (just_out,), (), (), RADIUS, SETTINGS).stop == ()
+
+
+def test_an_opponent_just_ahead_stops_a_robot_about_to_start() -> None:
+    end = 1.0 + zone_length(0.0)
+    just_in = track(end + 0.1 - MM, 1.0)
+    just_out = track(end + 0.1 + MM, 1.0)
+
+    assert decide(POSE, 0.0, 0.0, (just_in,), (), (), RADIUS, SETTINGS).stop == (just_in,)
+    assert decide(POSE, 0.0, 0.0, (just_out,), (), (), RADIUS, SETTINGS).stop == ()
 
 
 def test_an_opponent_behind_does_not_stop_a_robot_that_goes_forward() -> None:
