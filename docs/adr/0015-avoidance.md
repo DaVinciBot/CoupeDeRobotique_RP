@@ -8,7 +8,7 @@
 
 La navigation (5.1 à 5.4, [ADR 0013](0013-navmap-planner.md), [ADR 0014](0014-motion-plan-navigator.md)) mène le robot à une cible. Jusqu'ici, le `Navigator` rend `MOTION_FAULT` sur tout `STOPPED`. L'[architecture, section 8.4](../ARCHITECTURE%20RP%202027.md#84-évitement) décrit trois niveaux : la zone de sécurité, le ralentissement, puis l'attente et un nouveau chemin. La section 8.5 traite le lidar muet. Plusieurs points restaient ouverts :
 
-- la taille de la zone quand le robot accélère encore et que le statut moteur date déjà un peu, y compris au départ d'une ligne droite, quand le statut montre encore v = 0 ;
+- la taille de la zone quand le robot accélère encore et que le statut moteur date déjà un peu ;
 - la zone sur laquelle décider les paliers de vitesse sans qu'ils oscillent : ralentir raccourcit une zone proportionnelle à la vitesse, ce qui lève le palier, puis le robot réaccélère ;
 - le moment de passer en mode réduit près d'un élément ou d'une de nos constructions ;
 - comment garder le renvoi de vitesse sous la `max_speed` du `GOTO`, qui est le contrat de l'ADR 0014 (un recul ne repart jamais plus vite que `reverse_max_speed`) ;
@@ -23,8 +23,12 @@ La navigation (5.1 à 5.4, [ADR 0013](0013-navmap-planner.md), [ADR 0014](0014-m
 - **En translation**, la zone est un rectangle qui part de l'axe du robot dans le sens de `v` : le cap en marche avant, le cap + π en recul, avec `MotionStatus.v` négatif (point à valider). Sa longueur vaut r + distance d'arrêt + `margin`, et sa demi-largeur r + `margin`.
 - **La distance d'arrêt est prise au pire cas** : `stopping_distance(|v| + décel·t)`. Le temps de réaction t vaut 0,18 s : 0,13 s pour le lidar (balayage et retard, 8.4), plus 0,05 s pour l'âge du statut moteur, publié à 20 Hz. Pendant t, le robot peut encore accélérer, et la zone couvre la vitesse qu'il peut avoir atteinte.
 - **La décélération** est `control.max_accel_mps2`, la valeur `MAX_ACCEL` que 8.1 enverra à la Teensy (ADR 0010) : `stop(SMOOTH)` freine à cette valeur. Le firmware actuel freine plutôt à l'accélération du `MOVE` en cours (écart 1 de l'ADR 0010). Cela reste juste tant que le `Navigator` envoie `max_accel` = 0, qui vaut la limite de la carte.
-- **À l'arrêt ou pendant une rotation sur place**, la zone est le disque de rayon r + `margin` centré sur le robot, plus une bande le long du cap, dans les deux sens. Cette bande est longue de r + `stopping_distance(décel·t)` + `margin` et a pour demi-largeur r + `margin`. Le statut montre v = 0 au départ d'une ligne droite, en avant comme en recul, et le robot peut accélérer avant le balayage suivant. L'architecture 8.4 ne surveillait que le disque.
-- La bande tourne avec le robot : pendant une rotation, ses coins balaient un disque plus large que le robot. Avec un rayon de 0,15 m et les valeurs provisoires, ce disque fait environ 0,29 m de rayon, contre 0,18 m pour le disque seul. Une rotation s'arrête donc parfois près d'un adversaire. C'est le prix du pire cas, sans seuil à régler.
+- **À l'arrêt ou pendant une rotation sur place**, la zone est le disque de rayon r + `margin` centré sur le robot, comme dans l'architecture 8.4.
+- **Limite connue, au départ d'une ligne droite.** Au premier balayage, le statut montre encore v = 0 : la zone n'est que le disque, et devant le robot elle ne dépasse son contour que de la marge. Or le robot peut accélérer avant le balayage suivant, et le pire cas demanderait `stopping_distance(décel·t)` de plus, environ 49 mm avec les valeurs provisoires. Un adversaire immobile entre la marge et cette distance n'est vu qu'au balayage suivant.
+  - Avec la marge de 30 mm, la relecture n'estime aucun contact ; en mode réduit (10 mm), un contact d'environ 7 mm à environ 0,15 m/s.
+  - Le cas est rare : le planificateur garde chaque chemin à distance des adversaires connus. Il faut qu'un adversaire arrive tout près du robot entre la planification et le départ de la ligne.
+  - Une bande le long du cap, dans les deux sens, fermerait ce trou mais tourne avec le robot : avec r = 212 mm, ses coins balaient environ 0,38 m pendant une rotation, et un adversaire garé à 6 cm devant bloque toute sortie (`BLOCKED_BY_OPPONENT`). Elle a été écartée (voir plus bas).
+  - La correction juste dirige la bande dans le sens de la ligne à venir, et rien pendant une rotation. Il faut pour cela que le port moteur expose la commande en cours : c'est une case de la TODO 6.1, à faire avec 15.1.
 - Une piste arrête le robot dès que son disque touche la zone.
 
 ### Ralentissement par paliers
@@ -52,7 +56,7 @@ La navigation (5.1 à 5.4, [ADR 0013](0013-navmap-planner.md), [ADR 0014](0014-m
 
 ### Service `Avoidance` (`services/avoidance.py`)
 
-- **Un tour par balayage**, par `lidar.tracks().wait_next(lidar_timeout)` ([ADR 0012](0012-world-model.md)). `lidar_timeout` vaut `world.lidar_tracks_ttl_s` (300 ms, 8.5) : au-delà, les pistes ne servent plus à décider.
+- **Un tour par balayage**, par `lidar.tracks().wait_next(lidar_timeout)` ([ADR 0012](0012-world-model.md)). `lidar_timeout` vaut `world.lidar_tracks_ttl_s` (300 ms, 8.5) : au-delà, les pistes ne servent plus à décider. Tant que le lidar est muet, un tour par statut de la carte moteur (20 Hz).
 - **Les données** :
   - les pistes du balayage reçu, car le lidar fait foi, sans attendre la tâche qui remplit le monde ;
   - la pose, `v` et `ω` du dernier statut moteur, comme pour le `Navigator` (ADR 0014) ;
@@ -60,7 +64,7 @@ La navigation (5.1 à 5.4, [ADR 0013](0013-navmap-planner.md), [ADR 0014](0014-m
 - Le service n'agit que si le statut moteur est `MOVING`.
 - **L'arrêt.** Le service publie `ObstacleStop(move_id, stamp, cause, tracks)` une seule fois, avant d'envoyer `stop(SMOOTH)`. La cause vaut `OBSTACLE` ou `LIDAR_MUTE`. Tant que le statut montre ce `move_id` en `MOVING`, `stop(SMOOTH)` est renvoyé à chaque tour, car la trame n'est pas acquittée (ADR 0010).
 - **Le statut** `AvoidanceStatus(stamp, lidar_alive, last_stop)` est publié dans un `Watch` à chaque tour.
-- **Lidar muet** : le mouvement en cours est arrêté. Un mouvement lancé alors que le lidar est muet est arrêté au tour suivant, au plus 300 ms après.
+- **Lidar muet** : le mouvement en cours est arrêté. Ensuite, chaque statut de la carte est regardé : un mouvement qui apparaît `MOVING` est arrêté aussitôt, même s'il a été lancé juste avant que le lidar soit déclaré muet. Attendre un nouveau délai de 300 ms le laisserait rouler à l'aveugle jusqu'à 600 ms après le dernier balayage.
 - **Aucun interrupteur.** La section `navigation.avoidance` n'a pas de champ `enabled`, et le décodage refuse tout champ inconnu (`forbid_unknown_fields`). Éteindre l'évitement demanderait donc de changer le code, pas la config (RG H.4).
 
 ### Réaction du `Navigator` (6.3)
@@ -96,8 +100,8 @@ Les valeurs provisoires sont listées dans `provisional`, que le profil `match` 
 ## Alternatives écartées
 
 - **Une zone à la vitesse mesurée seulement** : elle est trop courte si le robot accélère encore, d'autant que le statut a jusqu'à 50 ms d'âge.
-- **Le disque seul à l'arrêt et pendant une rotation** (architecture 8.4) : au premier balayage d'une ligne droite, le statut montre encore v = 0. En mode réduit (marge de 10 mm), un adversaire juste devant ne serait vu qu'au balayage suivant, trop tard pour freiner sans le toucher.
-- **La bande seulement quand ω est presque nul** : elle éviterait des arrêts pendant les rotations, mais demanderait un seuil à régler, et l'âge du statut le rendrait fragile.
+- **Une bande le long du cap, dans les deux sens, à l'arrêt et pendant une rotation** : elle ferme la limite du départ d'une ligne droite, mais elle tourne avec le robot et l'empêche de quitter un adversaire garé près de lui. Écartée après la relecture.
+- **La bande vers l'avant seulement, quand ω est presque nul** : moins de blocages, mais un seuil heuristique, et un adversaire à moins de 8 cm devant bloquerait encore les départs.
 - **Des paliers décidés sur une zone proportionnelle à la vitesse** : ralentir raccourcit la zone, l'obstacle en sort, le palier se lève et le robot réaccélère. Les paliers oscillent, et chaque renvoi remet à zéro la détection de blocage (écart 5 de l'ADR 0010).
 - **Une borne calculée par l'évitement** : il lui faudrait connaître la `max_speed` de chaque `GOTO`, `reverse_max_speed` compris, alors que seul le port l'a reçue.
 - **Un mode réduit demandé par la stratégie, étape par étape** : une étape oubliée laisserait la zone pleine près d'un élément, d'où des arrêts inutiles, ou la laisserait réduite loin de tout.
@@ -114,10 +118,12 @@ Les valeurs provisoires sont listées dans `provisional`, que le profil `match` 
 - **9.2** lance `Avoidance.run()` dans le `TaskGroup`, avec la tâche qui copie les pistes dans le `WorldModel`, et passe `avoidance.status()` au `Navigator`.
 - **9.1**, quand la vitesse max entrera dans la config : vérifier que la zone d'anticipation dépasse la zone d'arrêt à cette vitesse. Sinon, le robot s'arrête sans avoir ralenti. Avec les valeurs provisoires et r = 212 mm, l'écart n'est plus que de 116 mm à 0,5 m/s, et il s'annule vers 0,63 m/s.
 - **11.2 et 15.1** : `SimMotion` et l'adaptateur de la Teensy implémentent le `set_max_speed` borné, et les tests de contrat du `MotionPort` le vérifient, `GOTO` à la limite de la carte compris.
+- **6.1, avec 15.1** : la bande de départ orientée dans le sens de la ligne à venir, qui demande au `MotionPort` d'exposer la commande en cours (amendement de l'ADR 0010).
 - **7.x et 14** : une action qui commande le `MotionPort` sans passer par le `Navigator` doit, comme lui, attendre `lidar_alive` avant chaque mouvement. Elle doit aussi choisir elle-même une vitesse basse, car les paliers ne valent que pour un `GOTO`.
 - **Propositions 4 et 5 de l'ADR 0010** : elles devaient être tranchées avant 6.2, qui est codée avant elles. Tant que la proposition 4 reste ouverte, un renvoi qui croise un `BLOCKED` relance le robot vers son point. Le service limite ce risque en ne renvoyant le `GOTO` qu'à un changement de palier.
 - **Points à valider** :
   - les valeurs provisoires ci-dessus, à régler sur table (21.1) ;
+  - la limite au départ d'une ligne droite, à mesurer sur table avec la décélération et le temps de réaction réels ;
   - le signe de `MotionStatus.v` en recul ;
   - ce que le lidar voit des éléments en place et de nos constructions, dont dépendent le masquage et le mode réduit.
 - **Non pris en compte** : la vitesse de l'adversaire. Un adversaire rapide qui fonce sur le robot réduit la marge réelle. La marge se règle sur table, et l'architecture ne demande pas de prédiction.
