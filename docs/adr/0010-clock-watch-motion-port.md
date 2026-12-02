@@ -1,6 +1,6 @@
 # ADR 0010 — Horloge, `Watch` et port de mouvement
 
-- **Statut** : proposé ; précisé par l'[ADR 0011](0011-ports-and-fake-hardware.md) (`reset_pose` pendant le freinage d'un `move()` annulé) ; mis en accord le 2026-11-19 avec l'[ADR 0003](0003-motion-protocol.md), le contrat avec la Teensy moteur (types de mouvement et de statut, changement de vitesse)
+- **Statut** : proposé ; précisé par l'[ADR 0011](0011-ports-and-fake-hardware.md) (`reset_pose` pendant le freinage d'un `move()` annulé) ; mis en accord le 2026-11-19 avec l'[ADR 0003](0003-motion-protocol.md), le contrat avec la Teensy moteur (types de mouvement et de statut, changement de vitesse) ; amendé par l'[ADR 0015](0015-avoidance.md) (`set_max_speed` borné à la vitesse du `GOTO`, `None` lui rend sa vitesse, rien n'est envoyé sans changement)
 - **Date** : 2026-11-17
 - **Cases** : [TODO 3.1, 3.2 et 3.3](../TODO.md#3-brain--ports-et-faux-matériel)
 
@@ -63,6 +63,7 @@ L'ADR 0003 a fixé ensuite les messages avec la Teensy moteur. Cet ADR a été r
     - Le heartbeat (8.2) continue tant que le brain tourne. À la fin de `run_brain`, il s'arrête forcément. Le chien de garde de la Teensy ne freine qu'un mouvement en cours, puis coupe les moteurs : après un arrêt urgent, les moteurs sont déjà libres, et il ne change rien. Un `STOP` normal reçu moteurs libres ne fait rien non plus : c'est ce que fait le firmware, et l'ADR 0003 doit encore l'écrire (écart 2 ci-dessous).
   - **Statut.** Après un arrêt urgent, un BAU, ou un arrêt pendant une poussée, la Teensy passe à `STOPPED` tout de suite, alors que le robot peut encore rouler un peu, moteurs libres. Ce n'est pas gênant : le port est alors verrouillé (arrêt urgent), le brain passe en `FAULT` (BAU), et une poussée va lentement.
 - **`set_max_speed(max_speed) -> bool`** renvoie le `GOTO` en cours avec une autre `max_speed`, même point et même `move_id`. C'est le ralentissement de l'évitement (6.2, architecture 8.4).
+  - Depuis l'[ADR 0015](0015-avoidance.md), le renvoi ne dépasse jamais la `max_speed` du `GOTO` tel que `move()` l'a reçu, `set_max_speed(None)` lui rend cette vitesse, et rien n'est envoyé quand la vitesse ne change pas.
   - La Teensy ralentit, ou accélère, sans s'arrêter. Ce n'est vrai que pendant la ligne droite, si le point reste à moins de 10° du cap et qu'il y a la place de freiner. Sinon, et pendant les rotations du `GOTO`, la Teensy freine jusqu'à l'arrêt et relance le `GOTO` (ADR 0003), qui finit à la même pose.
   - Chaque `MOVE` accepté remet à zéro la détection de blocage de la Teensy. L'évitement ne renvoie donc le `GOTO` que quand la vitesse plafond change, par paliers, et pas à chaque balayage du lidar : sinon un blocage contre un obstacle que le lidar ne voit pas ne serait jamais détecté (écart 5 ci-dessous).
   - Seulement un `GOTO` : `STRAIGHT` et `ROTATE_BY` sont relatifs, et renvoyés, ils repartiraient de la pose mesurée. Le `Navigator` envoie donc ses déplacements en `GOTO` (5.3).

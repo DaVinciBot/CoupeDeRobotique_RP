@@ -254,27 +254,27 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 ### 6.1 Zone de sécurité — `domain/safety_zone.py`
 
-- [ ] `stopping_distance(v, decel, reaction_time)` = v · t + v² / (2 · décel), t ≈ 0,13 s (8.4).
-- [ ] Rectangle devant le robot dans le sens de marche (largeur robot + marge, longueur arrêt + marge).
-- [ ] Cercle de rayon `robot_radius + margin` pendant une rotation sur place.
-- [ ] Mode réduit près d'un élément ou de nos constructions : zone raccourcie et vitesse réduite, jamais supprimée.
-- [ ] Masquage des pistes sur nos constructions (+ quelques cm).
-- [ ] Tests : v = 0,3 m/s → ≈ 85 mm et v = 0,5 m/s → ≈ 190 mm avant marge avec 1 m/s² ; adversaire juste dans / juste hors de la zone.
+- [x] `stopping_distance(v, decel, reaction_time)` = v · t + v² / (2 · décel), t ≈ 0,13 s (8.4) ; zone prise au pire cas, à la vitesse |v| + décel · t, avec t = 0,18 s qui compte aussi l'âge du statut moteur (ADR 0015).
+- [x] Rectangle devant le robot dans le sens de marche (largeur robot + marge, longueur arrêt + marge).
+- [x] Cercle de rayon `robot_radius + margin` pendant une rotation sur place.
+- [x] Mode réduit près d'un élément ou de nos constructions : zone raccourcie et vitesse réduite, jamais supprimée ; automatique dès qu'une de ces empreintes touche la zone d'anticipation (ADR 0015).
+- [x] Masquage des pistes sur nos constructions (+ quelques cm).
+- [x] Tests : v = 0,3 m/s → ≈ 85 mm et v = 0,5 m/s → ≈ 190 mm avant marge avec 1 m/s² ; adversaire juste dans / juste hors de la zone.
 
 ### 6.2 Service `Avoidance` — `services/avoidance.py`
 
-- [ ] Tâche à la fréquence des pistes, lecture du snapshot.
-- [ ] Obstacle dans la zone → `stop(SMOOTH)` immédiat + événement `ObstacleStop`.
-- [ ] Obstacle plus loin sur la trajectoire → vitesse max réduite par `MotionPort.set_max_speed` (renvoi du `GOTO` en cours, ADR 0003, ADR 0010), seulement quand la vitesse plafond change : chaque renvoi remet à zéro la détection de blocage de la Teensy. Le renvoi ne dépasse jamais la `max_speed` du `GOTO` en cours, sinon un recul repartirait plus vite que `reverse_max_speed` (contrat de l'ADR 0014 ; le mécanisme se choisit ici, par exemple le port qui borne le renvoi).
-- [ ] Lidar muet depuis 300 ms → arrêt et aucun départ tant qu'il ne revient pas (8.5).
-- [ ] En profil `match`, la config refuse toute désactivation de l'évitement (désactivation volontaire = forfait, RG H.4).
+- [x] Tâche à la fréquence des pistes, lecture du snapshot ; pistes du balayage reçu, pose et vitesse du dernier statut moteur (ADR 0015).
+- [x] Obstacle dans la zone → `stop(SMOOTH)` immédiat + événement `ObstacleStop`, publié une fois dans `AvoidanceStatus` avant le stop ; le stop est renvoyé tant que le robot roule (ADR 0015).
+- [x] Obstacle plus loin sur la trajectoire → vitesse max réduite par `MotionPort.set_max_speed` (renvoi du `GOTO` en cours, ADR 0003, ADR 0010), seulement quand la vitesse plafond change : chaque renvoi remet à zéro la détection de blocage de la Teensy. Le renvoi ne dépasse jamais la `max_speed` du `GOTO` en cours, sinon un recul repartirait plus vite que `reverse_max_speed` (contrat de l'ADR 0014) : le port borne le renvoi et n'envoie rien sans changement ; paliers décidés sur une zone d'anticipation de longueur fixe (ADR 0015).
+- [x] Lidar muet depuis 300 ms → arrêt et aucun départ tant qu'il ne revient pas (8.5).
+- [x] En profil `match`, la config refuse toute désactivation de l'évitement (désactivation volontaire = forfait, RG H.4) : aucun interrupteur, un champ inconnu est refusé dans tous les profils (ADR 0015).
 
 ### 6.3 Réaction du `Navigator`
 
-- [ ] Sur `ObstacleStop` : attente jusqu'à `wait_s` (1,5 s).
-- [ ] Toujours bloqué → replanification avec l'adversaire en obstacle ; 3 échecs ou pas de chemin → `BLOCKED_BY_OPPONENT`.
-- [ ] Jamais de passage en force.
-- [ ] Scénarios : adversaire qui traverse puis part, adversaire immobile sur la cible, adversaire qui suit le robot.
+- [x] Sur `ObstacleStop` : attente jusqu'à `wait_s` (1,5 s), écourtée dès que la voie est libre (ADR 0015).
+- [x] Toujours bloqué → replanification avec l'adversaire en obstacle ; 3 échecs ou pas de chemin → `BLOCKED_BY_OPPONENT`. Adversaires gonflés de la marge de la zone ; sans chemin avant tout arrêt, `NO_PATH` (ADR 0015).
+- [x] Jamais de passage en force.
+- [x] Scénarios : adversaire qui traverse puis part, adversaire immobile sur la cible, adversaire qui suit le robot ; aussi contournement, trois arrêts et lidar muet, sur `FakeMotion`, `FakeLidar` et `FakeClock`.
 
 ---
 
@@ -671,9 +671,11 @@ Chaque point bloque les cases indiquées.
 | Écarts entre l'ADR 0003 et le firmware de `feat/asservissement-v1`, relevés par l'ADR 0010 : le `STOP` normal freine avec l'accélération du `MOVE` en cours et non à `MAX_ACCEL` réglé (zone de sécurité trop courte) ; comportements du firmware que l'ADR 0003 n'écrit pas (`STOP` normal sans effet moteurs libres, `MOVING` jusqu'à la fin du freinage, `MOVE` reçu pendant un freinage lancé une fois le robot arrêté) ; propositions : ignorer un `MOVE` qui reprend le `move_id` d'un mouvement fini, garder la détection de blocage quand un `MOVE` continue le mouvement en cours | 6.2, 12.1, 13.3, 15.1, 21.1 |
 | Empreinte réelle du robot en déplacement (rayon du cercle circonscrit, polygone), éléments portés et actionneurs sortis compris : jusqu'à 1400 mm de périmètre déployé (RG F). En attendant, rayon provisoire de 212 mm dans `config/robot.json`, listé dans `provisional` (ADR 0013) | 2.4, 5.1, 6.1, 7.4 |
 | Distance du centre du robot (le point que suit la pose de l'odométrie) à sa face arrière, qui pousse contre une bordure au recalage ; face plane et sans actionneur qui dépasse, à confirmer. En attendant, 150 mm provisoires dans `config/robot.json` (`geometry.rear_mm`, ADR 0014) | 5.4, 8.1, 21.1 |
+| Réglages provisoires de l'évitement dans `config/robot.json`, listés dans `provisional` : `control.max_accel_mps2` (1 m/s², décélération de `stop(SMOOTH)`), temps de réaction 0,18 s, marges 30 et 10 mm, paliers 0,3 et 0,2 m/s, zone d'anticipation 500 mm, masquage 30 mm (ADR 0015), à mesurer et régler sur table | 6.1, 6.2, 8.1, 21.1 |
+| Signe de `MotionStatus.v` en recul : la zone de sécurité suppose `v` négatif quand le robot recule, et se place alors derrière lui (ADR 0015) | 6.1, 12.1, 15.1 |
 | Seuils de marche arrière : longueur max (300 mm), gain de rotation min (45°) et vitesse max (0,2 m/s), provisoires dans `config/robot.json` (ADR 0014), à régler sur table | 5.3, 21.1 |
 | Tolérances des étapes de stratégie au moins égales à `POSITION_TOLERANCE` et `ANGLE_TOLERANCE` de la Teensy : la Teensy rend `ARRIVED` dans ses propres tolérances, et la correction du `Navigator` échouerait toujours (ADR 0014) | 5.4, 12.1, 21.1 |
-| Position, orientation et hauteur du lidar sur le robot | 9.1, 16.2 |
+| Position, orientation et hauteur du lidar sur le robot ; ce qu'il voit des éléments en place et de nos constructions, dont dépendent le masquage et le mode réduit de l'évitement (ADR 0015) | 6.1, 9.1, 16.2 |
 | Séquences des mécanismes (prise de pierres, construction, Graal, lanceur) | 7.1, 14 |
 | Poses d'approche de la stratégie `homologation` (carrière `quarry_front_4`, tour `blue_tower_front_outer`), selon l'empreinte du robot et les mécanismes ; sens de `element_id` pour `pick_stones` (une pierre ou toute la carrière). La pose de l'étape `quarry`, (2250, 300), est dans les pierres gonflées : le planificateur la refuse (ADR 0013) | 7.1, 21.2 |
 | GPIO, pull-up et niveau logique de la tirette | 15.3 |

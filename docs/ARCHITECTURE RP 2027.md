@@ -479,6 +479,8 @@ La décision de s'arrêter reste dans le brain.
 
 **Nos propres constructions.** Le brain sait où il a posé chaque pierre : ces constructions sont ajoutées aux obstacles fixes de la carte, et les points lidar qui tombent dessus (avec une marge de quelques cm) sont ignorés. Un robot adverse est bien plus gros que cette marge : s'il s'approche du mur, il sort de la zone masquée et reste détecté. Pour passer la porte du château, la zone de sécurité est raccourcie et la vitesse réduite, comme près d'un élément de jeu. Si une construction a bougé (pierre poussée ou ratée), ses points réapparaissent comme un obstacle : au pire le robot attend puis replanifie, il ne force jamais le passage. Ce qui est vu dépend aussi de la hauteur du lidar : un mur fait environ 330 mm, une tour 320 mm, une porte 430 mm.
 
+**Détails** dans l'[ADR 0015](adr/0015-avoidance.md) : zone prise au pire cas (le robot peut encore accélérer pendant le temps de réaction, qui compte aussi l'âge du statut moteur), paliers décidés sur une zone d'anticipation de longueur fixe pour qu'ils n'oscillent pas, renvoi de vitesse borné par le port moteur à la vitesse du `GOTO`, mode réduit automatique dès qu'un élément en place ou une de nos constructions est devant le robot, et réaction du `Navigator` (attente, nouveau chemin, abandon au 3e arrêt).
+
 **Limites sans autre capteur** : le lidar ne voit pas l'arrière (270°), donc on ne recule que lentement et sur de courtes distances, et la navigation préfère la marche avant. Selon sa hauteur, il peut aussi ne pas voir les obstacles bas (PAMI, pierres) : seuls ceux connus par la table sont évités.
 
 ### 8.5 Lidar muet
