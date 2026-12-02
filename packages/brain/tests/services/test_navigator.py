@@ -44,6 +44,7 @@ SETTINGS = NavigationSettings(
 )
 SPEED = 0.5  # m/s, max speed of the steps
 DEADLINE = 20.0  # s, far beyond every move of these tests
+LIDAR_PERIOD = 0.1  # s, of the fake lidar in tests/conftest.py
 
 
 @dataclass
@@ -642,6 +643,63 @@ async def test_gives_up_at_the_third_stop_by_an_opponent(
     assert result is NavResult.BLOCKED_BY_OPPONENT
     assert len(recorder.stops()) == avoidance_settings.max_stops
     assert len(fake_motion.moves) == avoidance_settings.max_stops
+
+
+async def test_a_stop_from_elsewhere_after_a_stop_by_the_avoidance_is_a_motion_fault(
+    clock: FakeClock,
+    fake_motion: FakeMotion,
+    fake_lidar: FakeLidar,
+    navigator: Navigator,
+    recorder: Recorder,
+) -> None:
+    await place(clock, fake_motion, ROW)
+    fake_lidar.tracks_at = lambda now: (
+        (opponent_at(1.3, 0.3 + now - 1.0),) if 1.0 <= now < 2.6 else ()
+    )
+    task = asyncio.create_task(navigator.go_to(target(2.25, 1.1), clock.now() + DEADLINE))
+    # The robot goes on after the stop by the avoidance; then something else stops it
+    while not any(s.move_id > stop.move_id for stop in recorder.stops() for s in recorder.motion):
+        await clock.advance(LIDAR_PERIOD)
+    await fake_motion.stop(StopMode.SMOOTH)
+    await clock.advance(DEADLINE)
+
+    assert task.result() is NavResult.MOTION_FAULT
+    assert len(recorder.stops()) == 1
+
+
+async def test_a_blocked_move_is_a_motion_fault_even_if_the_avoidance_stopped_it(
+    clock: FakeClock,
+    fake_motion: FakeMotion,
+    world: WorldModel,
+    arena: Arena,
+    rules: FakeRules,
+    geometry: RobotGeometry,
+    avoidance_settings: AvoidanceSettings,
+) -> None:
+    # The avoidance stops the first move, which ends BLOCKED all the same: the wheels hit
+    # something, it is not a stop by the avoidance
+    avoidance = Watch[AvoidanceStatus](clock)
+    stop = ObstacleStop(move_id=1, stamp=0.0, cause=StopCause.OBSTACLE, tracks=())
+    avoidance.set(AvoidanceStatus(stamp=0.0, lidar_alive=True, last_stop=stop))
+    navigator = Navigator(
+        fake_motion,
+        clock,
+        world,
+        arena,
+        Side.BLUE,
+        rules,
+        geometry,
+        SETTINGS,
+        avoidance,
+        avoidance_settings,
+    )
+    fake_motion.block_after(0.2)
+
+    result = await run(clock, navigator.go_to(target(1.25, 0.25), DEADLINE))
+
+    assert result is NavResult.MOTION_FAULT
+    assert last(fake_motion).state is MotionState.BLOCKED
+    assert last(fake_motion).move_id == stop.move_id
 
 
 async def test_stops_while_the_lidar_is_mute_and_goes_on_when_it_comes_back(
