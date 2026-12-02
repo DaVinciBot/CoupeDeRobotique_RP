@@ -8,7 +8,7 @@ import asyncio
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 import pytest_asyncio
@@ -367,6 +367,22 @@ async def test_set_max_speed_sends_nothing_when_the_speed_does_not_change(
     assert await returned(harness, harness.port.set_max_speed(0.3))
 
     assert harness.received_speeds() == [0.3]
+    task.cancel()
+    await harness.advance(0)
+
+
+async def test_set_max_speed_bounds_nothing_on_a_goto_at_the_board_limit(
+    harness: MotionHarness,
+) -> None:
+    # max_speed 0 is the board limit: a step goes through, None gives the board limit back
+    cmd = replace(goto_ahead(harness, 3.0), max_speed=0.0)
+    task = asyncio.create_task(harness.port.move(cmd))
+    await harness.advance(1.0)
+
+    assert await returned(harness, harness.port.set_max_speed(0.3))
+    assert await returned(harness, harness.port.set_max_speed(None))
+
+    assert harness.received_speeds() == [0.3, 0.0]
     task.cancel()
     await harness.advance(0)
 
