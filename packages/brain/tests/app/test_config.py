@@ -171,7 +171,7 @@ def test_parse_robot_config_refuses_a_provisional_field_that_does_not_exist(
             0,
             "$.navigation.reverse_max_speed_mps: Expected `float` > 0.0, got 0",
         ),
-        # No switch turns the avoidance off: disabling it is a forfeit (RG H.4, ADR 0015)
+        # No switch turns the avoidance off: disabling it disqualifies the team (RG H.4, ADR 0015)
         (
             ("navigation", "avoidance", "enabled"),
             False,

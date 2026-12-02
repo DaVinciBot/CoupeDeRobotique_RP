@@ -5,7 +5,7 @@ avoidance trusts, without waiting for the task that fills the world model. The p
 speed are those of the last status of the motor board, as for the Navigator (ADR 0014); our
 constructions and the elements in place come from the snapshot of the world model (ADR 0015).
 
-Nothing turns it off: disabling the avoidance is a forfeit (RG H.4).
+Nothing turns it off: disabling the avoidance on purpose disqualifies the team (RG H.4).
 """
 
 from dataclasses import dataclass

@@ -98,7 +98,7 @@ class _GeometrySection(msgspec.Struct, forbid_unknown_fields=True):
     rear_mm: Positive
 
 
-# No field turns the avoidance off: disabling it is a forfeit (RG H.4, ADR 0015).
+# No field turns the avoidance off: disabling it disqualifies the team (RG H.4, ADR 0015).
 class _AvoidanceSection(msgspec.Struct, forbid_unknown_fields=True):
     reaction_time_s: Positive
     margin_mm: NonNegative
