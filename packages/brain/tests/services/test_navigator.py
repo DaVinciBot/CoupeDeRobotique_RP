@@ -187,6 +187,24 @@ async def test_plans_around_a_construction_added_after_its_start(
         assert line.distance(wall) >= geometry.radius
 
 
+async def test_a_track_on_our_construction_is_not_an_opponent_to_plan_around(
+    clock: FakeClock,
+    fake_motion: FakeMotion,
+    fake_lidar: FakeLidar,
+    navigator: Navigator,
+    world: WorldModel,
+) -> None:
+    # The lidar sees our block next to the target: the avoidance masks its track, so does the
+    # navigator (ADR 0015); as an opponent, it would cover the target
+    world.add_construction(Construction("block", box(1.45, 0.2, 1.55, 0.3)), stamp=0.0)
+    on_it = Track(id=1, center=Vec2(1.5, 0.25), radius=0.05, velocity=Vec2(0, 0), confirmed=True)
+    fake_lidar.tracks_at = lambda _now: (on_it,)
+
+    result = await run(clock, navigator.go_to(target(1.25, 0.25), DEADLINE))
+
+    assert result is NavResult.ARRIVED
+
+
 async def test_a_target_in_an_opponent_has_no_path_and_nothing_moves(
     clock: FakeClock, fake_motion: FakeMotion, fake_lidar: FakeLidar, navigator: Navigator
 ) -> None:

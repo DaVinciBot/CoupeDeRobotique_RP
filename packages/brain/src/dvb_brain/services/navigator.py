@@ -26,7 +26,7 @@ from dvb_brain.domain.motion_plan import (
 from dvb_brain.domain.navmap import NavigationSettings
 from dvb_brain.domain.planner import NoPath, Path, Planner
 from dvb_brain.domain.robot import RobotGeometry
-from dvb_brain.domain.safety_zone import AvoidanceSettings, way_blocked
+from dvb_brain.domain.safety_zone import AvoidanceSettings, unmasked, way_blocked
 from dvb_brain.domain.strategy_model import Move
 from dvb_brain.domain.world import Track, WorldModel, WorldSnapshot
 from dvb_brain.ports.clock import Clock
@@ -194,13 +194,16 @@ class Navigator:
         )
 
     def _opponents(self, world: WorldSnapshot) -> tuple[Track, ...]:
-        """Return the opponents grown by the margin of the safety zone (ADR 0015).
+        """Return the opponents the avoidance sees, grown by the margin of its zone (ADR 0015).
 
-        A way around an opponent then stays out of the safety zone: passing it does not stop
-        the robot.
+        The tracks on our constructions are masked, as by the avoidance: the construction is
+        already an obstacle of the map. A way around an opponent stays out of the safety zone:
+        passing it does not stop the robot.
         """
-        margin = self._avoidance_settings.margin
-        return tuple(replace(t.value, radius=t.value.radius + margin) for t in world.opponents)
+        settings = self._avoidance_settings
+        constructions = [c.value.footprint for c in world.our_constructions.values()]
+        tracks = unmasked((t.value for t in world.opponents), constructions, settings.mask_margin)
+        return tuple(replace(t, radius=t.radius + settings.margin) for t in tracks)
 
     async def _move(self, cmd: MoveCommand, deadline: float) -> MotionStatus | None:
         """Run one move and return its final status, or None at the deadline.
