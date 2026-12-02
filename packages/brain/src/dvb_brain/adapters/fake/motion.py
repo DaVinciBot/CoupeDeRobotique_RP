@@ -167,6 +167,7 @@ class FakeMotion:
         self._last_move_id = 0
         self._move: tuple[int, asyncio.Future[MotionStatus]] | None = None
         self._goto: tuple[int, MoveCommand] | None = None  # the running GOTO, until a stop
+        self._goto_speed = 0.0  # m/s, the max_speed the running GOTO was last sent with
         self._reset: tuple[Pose, asyncio.Future[None]] | None = None
         self._urgent = False
         # Failures injected by the test
@@ -179,6 +180,7 @@ class FakeMotion:
         self.heartbeats: list[float] = []
         self.stops: list[tuple[float, StopMode]] = []
         self.moves: list[MoveCommand] = []  # one per move(); a set_max_speed resend not counted
+        self.speed_changes: list[float] = []  # max_speed of each GOTO sent again
 
     # Motion port
 
@@ -191,6 +193,7 @@ class FakeMotion:
         done: asyncio.Future[MotionStatus] = asyncio.get_running_loop().create_future()
         self._move = (self._last_move_id, done)
         self._goto = (self._last_move_id, cmd) if cmd.kind is MoveKind.GOTO else None
+        self._goto_speed = cmd.max_speed
         self.moves.append(cmd)
         if not self._silent:
             self._start(self._last_move_id, cmd)
@@ -212,15 +215,20 @@ class FakeMotion:
             return  # nothing softens an urgent stop (ADR 0010)
         self._send_stop(mode)
 
-    async def set_max_speed(self, max_speed: float) -> bool:
-        if not (math.isfinite(max_speed) and max_speed > 0.0):
+    async def set_max_speed(self, max_speed: float | None) -> bool:
+        if max_speed is not None and not (math.isfinite(max_speed) and max_speed > 0.0):
             raise ValueError(f"max_speed must be finite and > 0, got {max_speed}")
         if self._urgent or self._goto is None:
             return False
-        move_id, goto = self._goto
-        self._goto = (move_id, replace(goto, max_speed=max_speed))
+        own = self._goto[1].max_speed  # 0, the board limit, bounds nothing
+        if max_speed is None or 0.0 < own < max_speed:
+            max_speed = own
+        if max_speed == self._goto_speed:
+            return True  # sent again, it would only reset the block detection of the board
+        self._goto_speed = max_speed
+        self.speed_changes.append(max_speed)
         if not self._silent:
-            self._change_speed(self._goto[1])
+            self._change_speed(replace(self._goto[1], max_speed=max_speed))
         return True
 
     async def heartbeat(self) -> None:

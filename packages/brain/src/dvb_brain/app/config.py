@@ -1,18 +1,20 @@
 """Configuration of the robot, config/robot.json (architecture, section 5.6; ADR 0008).
 
 The file is decoded at startup into SI dataclasses of the domain, which the services receive.
-For now it holds the geometry and the navigation (TODO 5.1, 5.3, ADR 0013, 0014) and the
-lifetimes of the world model (TODO 4); TODO 9.1 adds the rest.
+For now it holds the geometry and the navigation (TODO 5.1, 5.3, ADR 0013, 0014), the avoidance
+and the MAX_ACCEL setting of the motor board it brakes at (TODO 6.1, ADR 0015) and the lifetimes
+of the world model (TODO 4); TODO 9.1 adds the rest.
 """
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Annotated, Literal
 
 import msgspec
 
 from dvb_brain.domain.decoding import Id, NonNegative, Positive, decode_json, field_error
 from dvb_brain.domain.navmap import NavigationSettings
 from dvb_brain.domain.robot import RobotGeometry
+from dvb_brain.domain.safety_zone import AvoidanceSettings
 from dvb_brain.domain.units import deg_to_rad, mm_to_m
 from dvb_brain.domain.world import WorldLifetimes
 
@@ -21,6 +23,7 @@ from dvb_brain.domain.world import WorldLifetimes
 class RobotConfig:
     geometry: RobotGeometry
     navigation: NavigationSettings
+    avoidance: AvoidanceSettings
     world: WorldLifetimes
     # Fields whose value is not known yet, e.g. "geometry.radius_mm": TODO 9.1 refuses them in
     # the match profile.
@@ -46,6 +49,7 @@ def parse_robot_config(data: bytes) -> RobotConfig:
             reverse_min_gain=deg_to_rad(raw.navigation.reverse_min_gain_deg),
             reverse_max_speed=raw.navigation.reverse_max_speed_mps,
         ),
+        avoidance=_avoidance(raw.navigation.avoidance, raw.control),
         world=WorldLifetimes(
             lidar_tracks=raw.world.lidar_tracks_ttl_s,
             remote=raw.world.remote_ttl_s,
@@ -53,6 +57,22 @@ def parse_robot_config(data: bytes) -> RobotConfig:
             odometry_history=raw.world.odometry_history_s,
         ),
         provisional=frozenset(raw.provisional),
+    )
+
+
+def _avoidance(raw: _AvoidanceSection, control: _ControlSection) -> AvoidanceSettings:
+    return AvoidanceSettings(
+        reaction_time=raw.reaction_time_s,
+        # The zone brakes at the MAX_ACCEL setting the board receives: one value (ADR 0010)
+        decel=control.max_accel_mps2,
+        margin=mm_to_m(raw.margin_mm),
+        reduced_margin=mm_to_m(raw.reduced_margin_mm),
+        reduced_speed=raw.reduced_speed_mps,
+        lookahead=mm_to_m(raw.lookahead_mm),
+        slowdown_speed=raw.slowdown_speed_mps,
+        mask_margin=mm_to_m(raw.mask_margin_mm),
+        wait=raw.wait_s,
+        max_stops=raw.max_stops,
     )
 
 
@@ -67,12 +87,28 @@ def _check_field(raw: _RobotFile, at: str, path: str) -> None:
         raise field_error(at, "names a section, not a value", path)
 
 
-# Schema of robot.json: lengths in mm, angles in degrees, times in s, speeds in m/s.
+# Schema of robot.json: lengths in mm, angles in degrees, times in s, speeds in m/s,
+# accelerations in m/s².
+
+_PositiveInt = Annotated[int, msgspec.Meta(ge=1)]
 
 
 class _GeometrySection(msgspec.Struct, forbid_unknown_fields=True):
     radius_mm: Positive
     rear_mm: Positive
+
+
+# No field turns the avoidance off: disabling it disqualifies the team (RG H.4, ADR 0015).
+class _AvoidanceSection(msgspec.Struct, forbid_unknown_fields=True):
+    reaction_time_s: Positive
+    margin_mm: NonNegative
+    reduced_margin_mm: NonNegative
+    reduced_speed_mps: Positive
+    lookahead_mm: Positive
+    slowdown_speed_mps: Positive
+    mask_margin_mm: NonNegative
+    wait_s: NonNegative
+    max_stops: _PositiveInt
 
 
 class _NavigationSection(msgspec.Struct, forbid_unknown_fields=True):
@@ -81,6 +117,12 @@ class _NavigationSection(msgspec.Struct, forbid_unknown_fields=True):
     reverse_max_distance_mm: Positive
     reverse_min_gain_deg: NonNegative
     reverse_max_speed_mps: Positive
+    avoidance: _AvoidanceSection
+
+
+# The settings of the motor board (ADR 0003): TODO 9.1 adds the others, sent by TODO 8.1.
+class _ControlSection(msgspec.Struct, forbid_unknown_fields=True):
+    max_accel_mps2: Positive  # MAX_ACCEL, also the deceleration of stop(SMOOTH) (ADR 0010)
 
 
 class _WorldSection(msgspec.Struct, forbid_unknown_fields=True):
@@ -95,5 +137,6 @@ class _RobotFile(msgspec.Struct, forbid_unknown_fields=True):
     kind: Literal["cdr.robot"]
     geometry: _GeometrySection
     navigation: _NavigationSection
+    control: _ControlSection
     world: _WorldSection
     provisional: list[Id] = []

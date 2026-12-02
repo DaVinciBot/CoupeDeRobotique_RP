@@ -11,6 +11,7 @@ from dvb_brain.app.files import load_file
 from dvb_brain.domain.decoding import SchemaError
 from dvb_brain.domain.navmap import NavigationSettings
 from dvb_brain.domain.robot import RobotGeometry
+from dvb_brain.domain.safety_zone import AvoidanceSettings
 from dvb_brain.domain.world import WorldLifetimes
 
 ROBOT_CONFIG = Path(__file__).parents[4] / "config" / "robot.json"
@@ -27,7 +28,19 @@ def valid_document() -> dict[str, Any]:
             "reverse_max_distance_mm": 250,
             "reverse_min_gain_deg": 30,
             "reverse_max_speed_mps": 0.15,
+            "avoidance": {
+                "reaction_time_s": 0.2,
+                "margin_mm": 40,
+                "reduced_margin_mm": 15,
+                "reduced_speed_mps": 0.25,
+                "lookahead_mm": 600,
+                "slowdown_speed_mps": 0.35,
+                "mask_margin_mm": 25,
+                "wait_s": 2,
+                "max_stops": 4,
+            },
         },
+        "control": {"max_accel_mps2": 1.5},
         "world": {
             "lidar_tracks_ttl_s": 0.25,
             "remote_ttl_s": 0.5,
@@ -63,13 +76,41 @@ def test_parse_robot_config_gives_the_geometry_and_navigation_in_si() -> None:
     assert config.provisional == frozenset()
 
 
+def test_parse_robot_config_gives_the_avoidance_in_si_braking_at_max_accel() -> None:
+    config = parse_robot_config(encode(valid_document()))
+
+    # The deceleration of the zone is the MAX_ACCEL setting of the motor board (ADR 0010)
+    assert config.avoidance == AvoidanceSettings(
+        reaction_time=0.2,
+        decel=1.5,
+        margin=0.04,
+        reduced_margin=0.015,
+        reduced_speed=0.25,
+        lookahead=0.6,
+        slowdown_speed=0.35,
+        mask_margin=0.025,
+        wait=2.0,
+        max_stops=4,
+    )
+
+
 def test_parse_robot_config_keeps_the_provisional_fields() -> None:
     document = valid_document()
-    document["provisional"] = ["geometry.radius_mm", "navigation.margin_mm"]
+    document["provisional"] = [
+        "geometry.radius_mm",
+        "navigation.margin_mm",
+        "navigation.avoidance.margin_mm",
+        "control.max_accel_mps2",
+    ]
 
     config = parse_robot_config(encode(document))
 
-    assert config.provisional == {"geometry.radius_mm", "navigation.margin_mm"}
+    assert config.provisional == {
+        "geometry.radius_mm",
+        "navigation.margin_mm",
+        "navigation.avoidance.margin_mm",
+        "control.max_accel_mps2",
+    }
 
 
 @pytest.mark.parametrize(
@@ -130,6 +171,32 @@ def test_parse_robot_config_refuses_a_provisional_field_that_does_not_exist(
             0,
             "$.navigation.reverse_max_speed_mps: Expected `float` > 0.0, got 0",
         ),
+        # No switch turns the avoidance off: disabling it disqualifies the team (RG H.4, ADR 0015)
+        (
+            ("navigation", "avoidance", "enabled"),
+            False,
+            "$.navigation.avoidance: Object contains unknown field `enabled`",
+        ),
+        (
+            ("navigation", "avoidance", "wait_s"),
+            -1,
+            "$.navigation.avoidance.wait_s: Expected `float` >= 0.0, got -1",
+        ),
+        (
+            ("navigation", "avoidance", "max_stops"),
+            0,
+            "$.navigation.avoidance.max_stops: Expected `int` >= 1, got 0",
+        ),
+        (
+            ("navigation", "avoidance", "reaction_time_s"),
+            0,
+            "$.navigation.avoidance.reaction_time_s: Expected `float` > 0.0, got 0",
+        ),
+        (
+            ("control", "max_accel_mps2"),
+            0,
+            "$.control.max_accel_mps2: Expected `float` > 0.0, got 0",
+        ),
     ],
 )
 def test_parse_robot_config_error_names_field_and_value(
@@ -179,4 +246,25 @@ def test_robot_config_gives_provisional_rear_and_reverse_settings() -> None:
         "navigation.reverse_max_distance_mm",
         "navigation.reverse_min_gain_deg",
         "navigation.reverse_max_speed_mps",
+    } <= config.provisional
+
+
+def test_robot_config_gives_the_avoidance_of_the_architecture_and_provisional_values() -> None:
+    config = load_file(ROBOT_CONFIG, parse_robot_config)
+
+    # Section 8.4: wait 1.5 s, give up after 3 tries, brake at 1 m/s² until measured; reaction
+    # 0.13 s of the lidar plus 0.05 s of age of the motion status (ADR 0015).
+    assert config.avoidance.wait == pytest.approx(1.5)
+    assert config.avoidance.max_stops == 3
+    assert config.avoidance.decel == pytest.approx(1.0)
+    assert config.avoidance.reaction_time == pytest.approx(0.18)
+    assert {
+        "control.max_accel_mps2",
+        "navigation.avoidance.reaction_time_s",
+        "navigation.avoidance.margin_mm",
+        "navigation.avoidance.reduced_margin_mm",
+        "navigation.avoidance.reduced_speed_mps",
+        "navigation.avoidance.lookahead_mm",
+        "navigation.avoidance.slowdown_speed_mps",
+        "navigation.avoidance.mask_margin_mm",
     } <= config.provisional
