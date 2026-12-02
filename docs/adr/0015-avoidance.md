@@ -8,7 +8,7 @@
 
 La navigation (5.1 à 5.4, [ADR 0013](0013-navmap-planner.md), [ADR 0014](0014-motion-plan-navigator.md)) mène le robot à une cible. Jusqu'ici, le `Navigator` rend `MOTION_FAULT` sur tout `STOPPED`. L'[architecture, section 8.4](../ARCHITECTURE%20RP%202027.md#84-évitement) décrit trois niveaux : la zone de sécurité, le ralentissement, puis l'attente et un nouveau chemin. La section 8.5 traite le lidar muet. Plusieurs points restaient ouverts :
 
-- la taille de la zone quand le robot accélère encore et que le statut moteur date déjà un peu ;
+- la taille de la zone quand le robot accélère encore et que le statut moteur date déjà un peu, y compris au départ d'une ligne droite, quand le statut montre encore v = 0 ;
 - la zone sur laquelle décider les paliers de vitesse sans qu'ils oscillent : ralentir raccourcit une zone proportionnelle à la vitesse, ce qui lève le palier, puis le robot réaccélère ;
 - le moment de passer en mode réduit près d'un élément ou d'une de nos constructions ;
 - comment garder le renvoi de vitesse sous la `max_speed` du `GOTO`, qui est le contrat de l'ADR 0014 (un recul ne repart jamais plus vite que `reverse_max_speed`) ;
@@ -23,7 +23,8 @@ La navigation (5.1 à 5.4, [ADR 0013](0013-navmap-planner.md), [ADR 0014](0014-m
 - **En translation**, la zone est un rectangle qui part de l'axe du robot dans le sens de `v` : le cap en marche avant, le cap + π en recul, avec `MotionStatus.v` négatif (point à valider). Sa longueur vaut r + distance d'arrêt + `margin`, et sa demi-largeur r + `margin`.
 - **La distance d'arrêt est prise au pire cas** : `stopping_distance(|v| + décel·t)`. Le temps de réaction t vaut 0,18 s : 0,13 s pour le lidar (balayage et retard, 8.4), plus 0,05 s pour l'âge du statut moteur, publié à 20 Hz. Pendant t, le robot peut encore accélérer, et la zone couvre la vitesse qu'il peut avoir atteinte.
 - **La décélération** est `control.max_accel_mps2`, la valeur `MAX_ACCEL` que 8.1 enverra à la Teensy (ADR 0010) : `stop(SMOOTH)` freine à cette valeur. Le firmware actuel freine plutôt à l'accélération du `MOVE` en cours (écart 1 de l'ADR 0010). Cela reste juste tant que le `Navigator` envoie `max_accel` = 0, qui vaut la limite de la carte.
-- **Pendant une rotation sur place**, la zone est le disque de rayon r + `margin` centré sur le robot.
+- **À l'arrêt ou pendant une rotation sur place**, la zone est le disque de rayon r + `margin` centré sur le robot, plus une bande le long du cap, dans les deux sens. Cette bande est longue de r + `stopping_distance(décel·t)` + `margin` et a pour demi-largeur r + `margin`. Le statut montre v = 0 au départ d'une ligne droite, en avant comme en recul, et le robot peut accélérer avant le balayage suivant. L'architecture 8.4 ne surveillait que le disque.
+- La bande tourne avec le robot : pendant une rotation, ses coins balaient un disque plus large que le robot. Avec un rayon de 0,15 m et les valeurs provisoires, ce disque fait environ 0,29 m de rayon, contre 0,18 m pour le disque seul. Une rotation s'arrête donc parfois près d'un adversaire. C'est le prix du pire cas, sans seuil à régler.
 - Une piste arrête le robot dès que son disque touche la zone.
 
 ### Ralentissement par paliers
@@ -71,6 +72,7 @@ La navigation (5.1 à 5.4, [ADR 0013](0013-navmap-planner.md), [ADR 0014](0014-m
   - **cause `OBSTACLE`** : l'arrêt compte. Au `max_stops`-ième arrêt (3), le `Navigator` rend `BLOCKED_BY_OPPONENT`. Sinon, il attend au plus `wait_s` (1,5 s, borné par l'échéance) que la ligne droite vers la cible du `GOTO` interrompu soit libre. Pour ce test (`way_blocked`), les adversaires sont gonflés de `margin` puis de la distance de planification, et il est refait à chaque statut de l'évitement. Ensuite, le `Navigator` replanifie depuis la pose mesurée, avec les adversaires comme obstacles ;
   - s'il n'y a pas de chemin après au moins un arrêt, il rend `BLOCKED_BY_OPPONENT`. Avant tout arrêt, un chemin introuvable reste `NO_PATH` ;
   - ces replanifications ne consomment pas la correction unique de l'ADR 0014.
+- **Les pistes sur nos constructions sont masquées** pour la planification et pour `way_blocked`, comme dans l'évitement : la construction est déjà un obstacle de la carte, et la même piste ne doit pas être ignorée par l'un et contournée par l'autre.
 - **Les adversaires sont gonflés de `avoidance.margin`** dans la planification et dans `way_blocked`. Ainsi, le chemin qui contourne un adversaire reste hors de la zone de sécurité le long de chaque segment, et le robot ne s'arrête pas en le dépassant.
 - **Jamais de passage en force.** La zone surveille chaque mouvement sans exception, et le `Navigator` abandonne au 3e arrêt.
 
@@ -94,6 +96,8 @@ Les valeurs provisoires sont listées dans `provisional`, que le profil `match` 
 ## Alternatives écartées
 
 - **Une zone à la vitesse mesurée seulement** : elle est trop courte si le robot accélère encore, d'autant que le statut a jusqu'à 50 ms d'âge.
+- **Le disque seul à l'arrêt et pendant une rotation** (architecture 8.4) : au premier balayage d'une ligne droite, le statut montre encore v = 0. En mode réduit (marge de 10 mm), un adversaire juste devant ne serait vu qu'au balayage suivant, trop tard pour freiner sans le toucher.
+- **La bande seulement quand ω est presque nul** : elle éviterait des arrêts pendant les rotations, mais demanderait un seuil à régler, et l'âge du statut le rendrait fragile.
 - **Des paliers décidés sur une zone proportionnelle à la vitesse** : ralentir raccourcit la zone, l'obstacle en sort, le palier se lève et le robot réaccélère. Les paliers oscillent, et chaque renvoi remet à zéro la détection de blocage (écart 5 de l'ADR 0010).
 - **Une borne calculée par l'évitement** : il lui faudrait connaître la `max_speed` de chaque `GOTO`, `reverse_max_speed` compris, alors que seul le port l'a reçue.
 - **Un mode réduit demandé par la stratégie, étape par étape** : une étape oubliée laisserait la zone pleine près d'un élément, d'où des arrêts inutiles, ou la laisserait réduite loin de tout.
@@ -108,7 +112,9 @@ Les valeurs provisoires sont listées dans `provisional`, que le profil `match` 
 - **8.1** envoie `control.max_accel_mps2` comme `MAX_ACCEL`. Les mouvements gardent `max_accel` = 0 tant que l'écart 1 de l'ADR 0010 n'est pas corrigé dans le firmware.
 - **9.1** : la section `control` accueillera les autres réglages de l'asservissement (5.6).
 - **9.2** lance `Avoidance.run()` dans le `TaskGroup`, avec la tâche qui copie les pistes dans le `WorldModel`, et passe `avoidance.status()` au `Navigator`.
-- **11.2 et 15.1** : `SimMotion` et l'adaptateur de la Teensy implémentent le `set_max_speed` borné, et les tests de contrat du `MotionPort` le vérifient.
+- **9.1**, quand la vitesse max entrera dans la config : vérifier que la zone d'anticipation dépasse la zone d'arrêt à cette vitesse. Sinon, le robot s'arrête sans avoir ralenti. Avec les valeurs provisoires et r = 212 mm, l'écart n'est plus que de 116 mm à 0,5 m/s, et il s'annule vers 0,63 m/s.
+- **11.2 et 15.1** : `SimMotion` et l'adaptateur de la Teensy implémentent le `set_max_speed` borné, et les tests de contrat du `MotionPort` le vérifient, `GOTO` à la limite de la carte compris.
+- **7.x et 14** : une action qui commande le `MotionPort` sans passer par le `Navigator` doit, comme lui, attendre `lidar_alive` avant chaque mouvement. Elle doit aussi choisir elle-même une vitesse basse, car les paliers ne valent que pour un `GOTO`.
 - **Propositions 4 et 5 de l'ADR 0010** : elles devaient être tranchées avant 6.2, qui est codée avant elles. Tant que la proposition 4 reste ouverte, un renvoi qui croise un `BLOCKED` relance le robot vers son point. Le service limite ce risque en ne renvoyant le `GOTO` qu'à un changement de palier.
 - **Points à valider** :
   - les valeurs provisoires ci-dessus, à régler sur table (21.1) ;
