@@ -3,9 +3,7 @@
 The robot only drives straight lines and turns on the spot (section 7.1). In a straight line, the
 lidar tracks are watched in a rectangle ahead, in the direction the robot moves, as long as the
 robot needs to stand still; during a turn, in the disc it sweeps. A track in the zone stops the
-robot; still or turning, the robot may start a straight line before the next scan, so the
-zone also covers its worst-case stopping distance from rest, along its heading. Further ahead, a
-lookahead of fixed length slows it down, by steps that do not depend on
+robot. Further ahead, a lookahead of fixed length slows it down, by steps that do not depend on
 its speed, so that slowing down never lifts the step it caused. Near an element in place or one
 of our constructions, the zone is shortened and the speed reduced, never removed.
 """
@@ -60,28 +58,20 @@ def translating(v: float, omega: float, radius: float) -> bool:
 
 def safety_zone(
     pose: Pose, v: float, omega: float, radius: float, margin: float, settings: AvoidanceSettings
-) -> BaseGeometry:
+) -> Polygon:
     """Return the zone where a track stops the robot.
 
     In a straight line, a rectangle from the robot axis, ahead in the direction of v, as long as
     the front of the robot needs to stand still, plus the margin; as wide as the robot plus the
     margin on each side. The robot may still be accelerating: the stopping distance is that of
     the speed it can reach at the end of the reaction time (ADR 0015). During a turn on the spot,
-    or still, the disc the robot sweeps, plus the margin; the status shows v = 0 when a straight
-    line starts, forward or backwards, so the zone also goes as far as the worst-case stopping
-    distance from rest, both ways along the heading.
+    the disc the robot sweeps, plus the margin.
     """
-    length = radius + _worst_stop(abs(v), settings) + margin
-    if translating(v, omega, radius):
-        return _ahead(pose, v, 0.0, length, radius + margin)
-    start = _ahead(pose, 0.0, -length, length, radius + margin)
-    return disc(pose.position, radius + margin).union(start)
-
-
-def _worst_stop(speed: float, settings: AvoidanceSettings) -> float:
-    """Return the stopping distance at the speed the robot may reach within the reaction time."""
-    worst = speed + settings.decel * settings.reaction_time
-    return stopping_distance(worst, settings.decel, settings.reaction_time)
+    if not translating(v, omega, radius):
+        return disc(pose.position, radius + margin)
+    worst = abs(v) + settings.decel * settings.reaction_time
+    length = radius + stopping_distance(worst, settings.decel, settings.reaction_time) + margin
+    return _ahead(pose, v, 0.0, length, radius + margin)
 
 
 def lookahead_zone(pose: Pose, v: float, radius: float, settings: AvoidanceSettings) -> Polygon:
@@ -165,7 +155,7 @@ def _ahead(pose: Pose, v: float, start: float, end: float, half_width: float) ->
     return Polygon([(p.x, p.y) for p in map(frame.to_world, corners)])
 
 
-def _touching(zone: BaseGeometry, tracks: Iterable[Track]) -> tuple[Track, ...]:
+def _touching(zone: Polygon, tracks: Iterable[Track]) -> tuple[Track, ...]:
     """Return the tracks whose disc touches the zone."""
     return tuple(track for track in tracks if zone.distance(_point(track.center)) <= track.radius)
 
