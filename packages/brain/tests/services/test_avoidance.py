@@ -23,6 +23,7 @@ pytestmark = pytest.mark.asyncio
 START = Pose(0.25, 0.25, 0.0)  # START_POSE of tests/conftest.py
 Y = START.y
 LIDAR_PERIOD = 0.1  # s, of the fake lidar in tests/conftest.py
+STATUS_PERIOD = 0.05  # s, of the fake motor board in tests/conftest.py
 LIDAR_TIMEOUT = 0.3  # s, the lidar tracks lifetime of tests/services/conftest.py
 
 
@@ -231,7 +232,7 @@ async def test_a_mute_lidar_stops_the_robot_after_its_timeout(
     assert status(avoidance).lidar_alive
 
 
-async def test_a_move_started_while_the_lidar_is_mute_is_stopped_within_its_timeout(
+async def test_a_move_started_while_the_lidar_is_mute_is_stopped_at_its_first_status(
     clock: FakeClock, fake_motion: FakeMotion, fake_lidar: FakeLidar, avoidance: Avoidance
 ) -> None:
     fake_lidar.tracks_at = lambda _now: None
@@ -242,4 +243,19 @@ async def test_a_move_started_while_the_lidar_is_mute_is_stopped_within_its_time
     await clock.advance(2.0)
 
     assert task.result().state is MotionState.STOPPED
-    assert 1.0 <= fake_motion.stops[0][0] <= 1.0 + LIDAR_TIMEOUT
+    assert 1.0 <= fake_motion.stops[0][0] <= 1.0 + STATUS_PERIOD
+
+
+async def test_a_move_sent_just_before_the_lidar_is_found_mute_does_not_run_blind(
+    clock: FakeClock, fake_motion: FakeMotion, fake_lidar: FakeLidar, avoidance: Avoidance
+) -> None:
+    # Sent while the lidar still counts as alive, it shows MOVING after the lidar timeout
+    fake_lidar.tracks_at = lambda now: None if now >= 0.95 else ()  # last scan at 0.9 s
+    await clock.advance(1.17)
+    assert status(avoidance).lidar_alive
+
+    task = asyncio.create_task(fake_motion.move(goto(2.25)))
+    await clock.advance(1.0)
+
+    assert task.result().state is MotionState.STOPPED
+    assert fake_motion.stops[0][0] <= 0.9 + LIDAR_TIMEOUT + STATUS_PERIOD

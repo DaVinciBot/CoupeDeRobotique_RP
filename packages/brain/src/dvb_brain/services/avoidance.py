@@ -39,7 +39,7 @@ class ObstacleStop:
 
 @dataclass(frozen=True, slots=True)
 class AvoidanceStatus:
-    """Published at each turn, once per scan, or once per lidar timeout while it is mute."""
+    """Published at each turn: once per scan, or once per status of the board while it is mute."""
 
     stamp: float  # s, on the Clock
     lidar_alive: bool  # a scan came within the timeout: a move may start (section 8.5)
@@ -79,9 +79,28 @@ class Avoidance:
         tracks = self._lidar.tracks()
         while True:
             scan = await tracks.wait_next(self._lidar_timeout)
-            self._alive = scan is not None
+            if scan is None:
+                scan = await self._while_mute(tracks)
+            self._alive = True
             await self._react(scan)
             self._publish()
+
+    async def _while_mute(self, tracks: Watch[TrackSet]) -> TrackSet:
+        """Stop the robot at each status of the board until a scan comes, and return it (8.5).
+
+        A move sent just before the lidar is found mute may show MOVING just after: waiting for
+        another lidar timeout would let it run blind.
+        """
+        self._alive = False
+        last = tracks.get()
+        statuses = self._motion.status()
+        while True:
+            await self._react(None)
+            self._publish()
+            await statuses.wait_next(self._lidar_timeout)
+            scan = tracks.get()
+            if scan is not None and scan is not last:
+                return scan
 
     async def _react(self, scan: TrackSet | None) -> None:
         status = self._motion.status().get()
