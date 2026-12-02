@@ -2,14 +2,17 @@
 
 It plans with the planner (5.2), runs the moves of motion_plan (5.3) one at a time and bounds
 each wait on the Clock (ADR 0010). The pose comes from the motion port; the world model gives
-the opponents, our constructions and the elements in place (ADR 0014).
+the opponents, our constructions and the elements in place (ADR 0014). When the avoidance stops
+a move, it waits for the way to clear, plans again, and gives up after a few stops (TODO 6.3,
+ADR 0015); it never starts a move while the lidar is mute (section 8.5).
 """
 
 import math
+from dataclasses import replace
 from enum import StrEnum, auto
 
 from dvb_brain.domain.arena import Arena, Side
-from dvb_brain.domain.geometry import Pose
+from dvb_brain.domain.geometry import Pose, Vec2
 from dvb_brain.domain.match_rules import MatchRules
 from dvb_brain.domain.motion import MotionState, MotionStatus, MoveCommand, MoveKind
 from dvb_brain.domain.motion_plan import (
@@ -23,11 +26,14 @@ from dvb_brain.domain.motion_plan import (
 from dvb_brain.domain.navmap import NavigationSettings
 from dvb_brain.domain.planner import NoPath, Path, Planner
 from dvb_brain.domain.robot import RobotGeometry
+from dvb_brain.domain.safety_zone import AvoidanceSettings, way_blocked
 from dvb_brain.domain.strategy_model import Move
-from dvb_brain.domain.world import WorldModel
+from dvb_brain.domain.world import Track, WorldModel, WorldSnapshot
 from dvb_brain.ports.clock import Clock
 from dvb_brain.ports.deadline import until
 from dvb_brain.ports.motion import MotionPort
+from dvb_brain.ports.watch import Watch
+from dvb_brain.services.avoidance import AvoidanceStatus, ObstacleStop, StopCause
 
 # New plans when the robot arrives out of the tolerance of the step: the board says ARRIVED within
 # its own tolerances, so trying again and again would go round in circles (ADR 0014).
@@ -36,7 +42,7 @@ CORRECTIONS = 1
 
 class NavResult(StrEnum):
     ARRIVED = auto()
-    BLOCKED_BY_OPPONENT = auto()  # from TODO 6.3: still stopped by the avoidance
+    BLOCKED_BY_OPPONENT = auto()  # stopped by opponents max_stops times, or no path after a stop
     NO_PATH = auto()
     TIMEOUT = auto()
     MOTION_FAULT = auto()  # a move ended BLOCKED or STOPPED, or arrived out of tolerance
@@ -53,6 +59,8 @@ class Navigator:
         rules: MatchRules,
         geometry: RobotGeometry,
         settings: NavigationSettings,
+        avoidance: Watch[AvoidanceStatus],
+        avoidance_settings: AvoidanceSettings,
     ) -> None:
         self._motion = motion
         self._clock = clock
@@ -62,33 +70,59 @@ class Navigator:
         self._rules = rules
         self._geometry = geometry
         self._settings = settings
+        self._avoidance = avoidance
+        self._avoidance_settings = avoidance_settings
         self._planner = Planner(arena, side, geometry, settings, world.snapshot(clock.now()))
 
     async def go_to(self, target: Move, deadline: float) -> NavResult:
         """Take the robot to target before deadline (s, on the Clock), then check its arrival.
 
         Each new plan, the correction included, goes from the measured pose to the absolute
-        target. Cancelling go_to stops the robot (ADR 0010).
+        target. A move the avoidance stops for an opponent is not a fault: the navigator waits
+        for the way to clear, then plans again with the opponents as obstacles; at the
+        max_stops-th stop, or without a path after a stop, BLOCKED_BY_OPPONENT. Never forcing
+        its way: the avoidance watches each move (ADR 0015). Cancelling go_to stops the robot
+        (ADR 0010).
         """
         _check_deadline(deadline)
         status = await self._still(deadline)
         if status is None:
             return NavResult.TIMEOUT
         pose = status.pose
-        for _ in range(1 + CORRECTIONS):
-            if reached(pose, target):
-                return NavResult.ARRIVED
+        plans = 0  # plans run to their end: the first one, then the correction (ADR 0014)
+        stops = 0  # moves stopped by an opponent
+        while not reached(pose, target):
+            if plans > CORRECTIONS:
+                return NavResult.MOTION_FAULT
+            if not await self._lidar_alive(deadline):  # plan with the tracks of a live lidar
+                return NavResult.TIMEOUT
             moves = self._moves(pose, target)
             if moves is None:
-                return NavResult.NO_PATH
+                return NavResult.BLOCKED_BY_OPPONENT if stops else NavResult.NO_PATH
+            plans += 1
             for cmd in moves:
                 status = await self._move(cmd, deadline)
                 if status is None:
                     return NavResult.TIMEOUT
-                if status.state is not MotionState.ARRIVED:
-                    return NavResult.MOTION_FAULT
                 pose = status.pose
-        return NavResult.ARRIVED if reached(pose, target) else NavResult.MOTION_FAULT
+                if status.state is MotionState.ARRIVED:
+                    continue
+                stop = self._stopped_by_avoidance(status)
+                if stop is None:
+                    return NavResult.MOTION_FAULT
+                plans -= 1  # planning again after a stop is not a correction
+                if stop.cause is StopCause.OBSTACLE:
+                    stops += 1
+                    if stops >= self._avoidance_settings.max_stops:
+                        return NavResult.BLOCKED_BY_OPPONENT
+                    await self._wait_clear(cmd, deadline)
+                # After a mute lidar, the next plan waits for it to come back
+                still = await self._still(deadline)
+                if still is None:
+                    return NavResult.TIMEOUT
+                pose = still.pose
+                break
+        return NavResult.ARRIVED
 
     async def push_until_blocked(self, distance: float, deadline: float) -> MotionStatus | None:
         """Push in a straight line, backwards when distance < 0, until both wheels block.
@@ -149,7 +183,7 @@ class Navigator:
         else:
             world = self._world.snapshot(self._clock.now())
             self._planner = self._planner.updated(world)
-            opponents = [track.value for track in world.opponents]
+            opponents = self._opponents(world)
             forbidden = self._rules.forbidden_zones(self._side, world)
             planned = self._planner.plan(pose.position, target.position, opponents, forbidden)
             if isinstance(planned, NoPath):
@@ -159,14 +193,60 @@ class Navigator:
             path, pose.theta, target.mode, target.theta, target.max_speed, self._settings
         )
 
+    def _opponents(self, world: WorldSnapshot) -> tuple[Track, ...]:
+        """Return the opponents grown by the margin of the safety zone (ADR 0015).
+
+        A way around an opponent then stays out of the safety zone: passing it does not stop
+        the robot.
+        """
+        margin = self._avoidance_settings.margin
+        return tuple(replace(t.value, radius=t.value.radius + margin) for t in world.opponents)
+
     async def _move(self, cmd: MoveCommand, deadline: float) -> MotionStatus | None:
         """Run one move and return its final status, or None at the deadline.
 
-        At the deadline the move is cancelled, which stops the robot (ADR 0010).
+        The move starts only while the lidar is alive (section 8.5). At the deadline the move
+        is cancelled, which stops the robot (ADR 0010).
         """
-        if self._clock.now() >= deadline:
+        if self._clock.now() >= deadline or not await self._lidar_alive(deadline):
             return None
         return await until(self._clock, self._motion.move(cmd), deadline)
+
+    async def _lidar_alive(self, deadline: float) -> bool:
+        """Wait until the avoidance sees the lidar alive; False at the deadline."""
+        alive = await self._avoidance.wait_for(
+            lambda status: status.lidar_alive, deadline - self._clock.now()
+        )
+        return alive is not None
+
+    def _stopped_by_avoidance(self, status: MotionStatus) -> ObstacleStop | None:
+        """Return the stop of the avoidance that ended this move, if it did."""
+        avoidance = self._avoidance.get()
+        stop = None if avoidance is None else avoidance.last_stop
+        if status.state is not MotionState.STOPPED or stop is None:
+            return None
+        return stop if stop.move_id == status.move_id else None
+
+    async def _wait_clear(self, interrupted: MoveCommand, deadline: float) -> None:
+        """Wait, for wait at most, until no opponent is on the way of the interrupted move.
+
+        The way is the straight line to the target of a GOTO, or the robot itself for a turn.
+        Checked at each status of the avoidance, so at each lidar scan.
+        """
+        end = min(self._clock.now() + self._avoidance_settings.wait, deadline)
+        while self._way_blocked(interrupted):
+            remaining = end - self._clock.now()
+            if remaining <= 0.0 or await self._avoidance.wait_next(remaining) is None:
+                return
+
+    def _way_blocked(self, interrupted: MoveCommand) -> bool:
+        status = self._motion.status().get()
+        if status is None:
+            return True
+        here = status.pose.position
+        goal = Vec2(interrupted.x, interrupted.y) if interrupted.kind is MoveKind.GOTO else here
+        opponents = self._opponents(self._world.snapshot(self._clock.now()))
+        return way_blocked(here, goal, opponents, self._planner.clearance)
 
     async def _still(self, deadline: float) -> MotionStatus | None:
         """Return a status of a robot that does not move, or None at the deadline.
