@@ -261,6 +261,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [x] Masquage des pistes sur nos constructions (+ quelques cm).
 - [x] Tests : v = 0,3 m/s → ≈ 85 mm et v = 0,5 m/s → ≈ 190 mm avant marge avec 1 m/s² ; adversaire juste dans / juste hors de la zone.
 - [ ] Au départ d'une ligne droite, le statut montre encore v = 0 et la zone n'est que le disque : y ajouter la distance d'arrêt depuis l'arrêt, dans le sens de la ligne à venir seulement, rien pendant une rotation. Le `MotionPort` doit exposer la commande en cours (amende l'ADR 0010 ; avec 15.1). Une bande fixe le long du cap a été écartée : elle tourne avec le robot et le bloque près d'un adversaire garé (ADR 0015).
+- [ ] Tests de propriétés (Hypothesis) de la zone de sécurité, par exemple : en ligne droite, une piste touchée à une vitesse l'est aussi à toute vitesse plus grande dans le même sens (relecture de 6.1).
 
 ### 6.2 Service `Avoidance` — `services/avoidance.py`
 
@@ -269,6 +270,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [x] Obstacle plus loin sur la trajectoire → vitesse max réduite par `MotionPort.set_max_speed` (renvoi du `GOTO` en cours, ADR 0003, ADR 0010), seulement quand la vitesse plafond change : chaque renvoi remet à zéro la détection de blocage de la Teensy. Le renvoi ne dépasse jamais la `max_speed` du `GOTO` en cours, sinon un recul repartirait plus vite que `reverse_max_speed` (contrat de l'ADR 0014) : le port borne le renvoi et n'envoie rien sans changement ; paliers décidés sur une zone d'anticipation de longueur fixe (ADR 0015).
 - [x] Lidar muet depuis 300 ms → arrêt et aucun départ tant qu'il ne revient pas (8.5).
 - [x] En profil `match`, la config refuse toute désactivation de l'évitement (désactivation volontaire = disqualification, RG H.4) : aucun interrupteur, un champ inconnu est refusé dans tous les profils (ADR 0015).
+- [ ] Lidar intermittent : après un silence, un balayage isolé n'est vu qu'au statut moteur suivant, et le délai de 300 ms repart de là ; un mouvement lancé juste après peut rouler jusqu'à environ 350 ms sans nouveau balayage (relecture de 6.2). Attendre aussi les pistes dans `Avoidance._while_mute`, ou compter le délai depuis l'arrivée du balayage. Rendre en même temps `test_a_move_sent_just_before_the_lidar_is_found_mute_does_not_run_blind` indépendant de l'ordre des minuteurs de `FakeClock`.
 
 ### 6.3 Réaction du `Navigator`
 
@@ -276,6 +278,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [x] Toujours bloqué → replanification avec l'adversaire en obstacle ; 3 échecs ou pas de chemin → `BLOCKED_BY_OPPONENT`. Adversaires gonflés de la marge de la zone ; sans chemin avant tout arrêt, `NO_PATH` (ADR 0015).
 - [x] Jamais de passage en force.
 - [x] Scénarios : adversaire qui traverse puis part, adversaire immobile sur la cible, adversaire qui suit le robot ; aussi contournement, trois arrêts et lidar muet, sur `FakeMotion`, `FakeLidar` et `FakeClock`.
+- [ ] Un adversaire tout près du robot arrêté, même derrière lui, fait attendre `wait_s` en entier : `way_blocked` regarde le segment depuis la pose, que touche l'adversaire gonflé (relecture de 6.3). Mesurer le temps perdu dans 11.5 et 21.3 ; s'il compte, ne regarder que la voie devant le robot.
 
 ---
 
@@ -289,6 +292,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Actions génériques `wait` et `noop` dans le socle.
 - [ ] `Edition.register_actions(registry)` (ADR 0006) ; le test des stratégies 2027 lit les types d'action dans le registre.
 - [ ] Actions 2027 dans `editions/cdr_2027/actions.py` : `pick_stones`, `build_wall`, `build_tower`, `build_gate`, `raise_grail`, `shoot_balls`, d'abord avec des séquences plausibles, puis les séquences réelles quand les mécanismes sont figés.
+- [ ] Une action qui commande le `MotionPort` sans passer par le `Navigator` (approche finale, poussée) attend `lidar_alive` avant chaque mouvement et choisit elle-même une vitesse basse : les paliers de l'évitement ne valent que pour un `GOTO` (ADR 0015).
 
 ### 7.2 Garde-fous du règlement — `editions/cdr_2027/rules.py`
 
@@ -323,7 +327,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 8.1 `MatchManager` — `services/match_manager.py`
 
 - [ ] `INIT` : attente des liens, vérification du profil `match` et de l'absence de ressource simulée (4.5).
-- [ ] `INIT` : envoi des 17 réglages d'asservissement (5.6) à la Teensy moteur, un `SET_CONTROL_PARAMS` par réglage, puis attente de `MotionStatus.configured` ; méthode du `MotionPort` à ajouter (ADR 0003, ADR 0010) (attend 12.1).
+- [ ] `INIT` : envoi des 17 réglages d'asservissement (5.6) à la Teensy moteur, un `SET_CONTROL_PARAMS` par réglage, puis attente de `MotionStatus.configured` ; méthode du `MotionPort` à ajouter (ADR 0003, ADR 0010) (attend 12.1). `MAX_ACCEL` vaut `control.max_accel_mps2`, la décélération que suppose la zone de sécurité (ADR 0015).
 - [ ] `CALIBRATING` : recalage contre deux bordures puis `RESET_POSE`, objectif < 30 s (préparation de 3 min, RG H.1) ; robot entièrement dans la salle du trône ensuite (RJ D.3.b). Un nouveau `CALIBRATE` recommence un recalage raté (ADR 0007).
 - [ ] Recalage par `Navigator.recalibrate` (ADR 0014) : d'abord un `RESET_POSE` à la pose de départ approchée, `ROTATE_TO` visant un cap absolu ; à trancher, vérifier que la pose au contact est proche de la bordure visée avant de la garder, un contact contre autre chose (rien n'est vu derrière) faussant la pose.
 - [ ] `ARMED` : tirette en place exigée, seul le front « retirée » compte (anti-rebond dans l'adaptateur, 15.3).
@@ -356,12 +360,14 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Hauteur de chaque position nommée d'actionneur, déclarée dans la config (l'angle d'un servo ne la donne pas) : au-dessus de la hauteur max de `config/match.json` (RG F.3), la config est refusée ; une hauteur inconnue est marquée et refusée en profil `match` (ADR 0011).
 - [ ] Erreur lisible qui nomme le champ (`navigation.avoidance.wait_s: expected >= 0, got -1`).
 - [ ] Valeurs encore inconnues marquées explicitement, refusées en profil `match` : la liste `provisional` de `config/robot.json` (ADR 0013).
+- [ ] Vitesse max du robot dans la config : au chargement, vérifier que la zone d'anticipation dépasse la zone d'arrêt à cette vitesse, sinon le robot s'arrête sans avoir ralenti. Avec les valeurs provisoires et r = 212 mm, l'écart s'annule vers 0,63 m/s (ADR 0015).
 
 ### 9.2 Composition — `app/main.py`
 
 - [ ] `build_ports(cfg) -> Ports` selon le profil (`match`, `test`, `sim`, `replay`) : seul endroit qui sait quel adaptateur est branché. Les adaptateurs réels s'y ajoutent avec la section 15.
 - [ ] `run_brain(ports, cfg)` avec `asyncio.TaskGroup`.
 - [ ] Tâche qui remplit le `WorldModel` depuis les ports : statuts de `MotionPort.status()` datés sur la `Clock` du brain, pistes du lidar, observations du calcul déporté (ADR 0012).
+- [ ] `Avoidance.run()` lancée dans le `TaskGroup` avec la tâche qui copie les pistes dans le `WorldModel`, et `avoidance.status()` passé au `Navigator` (ADR 0015).
 - [ ] Édition chargée au lancement par `load_edition(cfg.edition)`, ses actions enregistrées ; les services reçoivent ses morceaux, jamais l'`Edition` (ADR 0006).
 - [ ] Commande `dvb-brain --config --profile --strategy --side`.
 - [ ] Tirette virtuelle en profil `test` uniquement (4.5).
@@ -373,6 +379,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Dossier par lancement : `logs/<date>_<side>_<strategy>/` avec `brain.log`, `config.json`, `strategy.json`.
 - [ ] `QueueHandler` + `QueueListener` : aucune écriture disque dans la boucle asyncio.
 - [ ] Événements obligatoires : étapes (pose visée / atteinte, erreur, durée, raison de sortie), commandes Teensy et réponses, décisions de navigation, changements d'état du match.
+- [ ] Événements de l'évitement : chaque `ObstacleStop` (cause, pistes, pose, vitesse, `move_id`), chaque palier envoyé, chaque attente et replanification du `Navigator` avec sa durée. Ils servent à analyser les essais face à un adversaire (21.3).
 - [ ] Suppression automatique des plus vieux lancements de profil `test`, jamais de profil `match`.
 - [ ] CLI `dvb-logs` : filtre par logger, événement, plage de temps.
 
@@ -400,6 +407,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 11.2 Base roulante simulée
 
 - [ ] `SimMotion` Python implémentant `MotionPort` : trapèze avec les paramètres d'asservissement, bruit d'odométrie, glissement, blocage contre un obstacle, pannes injectables.
+- [ ] `set_max_speed` borné à la `max_speed` du `GOTO` en cours, `None` qui la lui rend, rien d'envoyé sans changement ; vérifié par les tests de contrat du `MotionPort` (ADR 0015).
 
 ### 11.3 Lidar simulé
 
@@ -410,14 +418,16 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 11.4 Adversaires et actionneurs
 
 - [ ] Adversaires : `Static`, `RandomWalk`, `Blocker`, `Mirror`, `Scripted(path)`, rayon et vitesse réglables.
+- [ ] Adversaire qui évite comme nous (même zone de sécurité, même attente, même replanification), et adversaire qui ne nous évite pas. Avec le premier, deux robots qui s'arrêtent, attendent puis replanifient du même côté peuvent se rebloquer sans fin.
 - [ ] Actionneurs : durées de la config, taux de réussite réglable, effet sur les éléments.
 
 ### 11.5 Scénarios de match en CI — `tests/scenarios/`
 
 - [ ] Matrice 2 côtés × 4 adversaires × 5 graines pour chaque stratégie de `strategies/`.
 - [ ] Assertions : aucune collision, aucune entrée en `EXCLUSIVE_OPPONENT`, arrêt avant 100 s, fin entièrement dans la salle du trône, sortie de zone + une action réussie (RG I.3.b).
+- [ ] Scénarios extrêmes en plus de la matrice, repris sur table en 21.3 : adversaire garé sur notre cible, devant la sortie de notre zone de départ, sur notre zone de fin ; adversaire qui nous suit ; adversaire en miroir qui évite comme nous ; adversaire qui fonce sur nous ; lidar coupé en pleine ligne droite. Assertions : aucun contact causé par notre robot (un adversaire qui fonce sur notre robot arrêté n'en est pas un), arrêt avant 100 s, aucune boucle sans fin. Si deux robots qui s'évitent se rebloquent, une attente tirée au hasard est une piste, à décider par ADR.
 - [ ] Moins de 2 min en CI ; job obligatoire pour les PR qui touchent `domain/`, `services/` ou `editions/` ; étape `uv run` ajoutée aux contrôles de `review_gate.py stamp` (ADR 0009).
-- [ ] Rapport par scénario en artefact CI.
+- [ ] Rapport par scénario en artefact CI : points estimés, temps perdu en attentes, nombre d'arrêts et de `BLOCKED_BY_OPPONENT`, par stratégie et par adversaire. Il sert à régler `wait_s`, `max_stops` et les `on_timeout` (7.3) avant les essais sur table (21.3).
 
 ---
 
@@ -523,6 +533,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] `move()` : `move_id` attribué sur 16 bits, qui boucle sans repasser par 0, `Future` résolu par le `MOTION_STATUS` correspondant ; `set_max_speed()` renvoie le `GOTO` en cours avec le même `move_id` ; `reset_pose()` confirmé à la précision du fil près (`float`, θ modulo 2π).
 - [ ] `PRINT` → `brain.log` sous `hardware.teensy`.
 - [ ] Tests contre la Teensy virtuelle sur `pty` (case 13.5), trames abîmées et débranchement compris ; tests de contrat du `MotionPort` (3.5).
+- [ ] `set_max_speed` borné comme dans `FakeMotion`, vérifié par les tests de contrat (ADR 0015) ; commande en cours exposée, pour la bande de départ orientée de 6.1.
 
 ### 15.2 Teensy actionneurs — `adapters/teensy/actuators.py`
 
@@ -631,7 +642,8 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 ### 21.1 Mesures sur table
 
-- [ ] Décélération réelle de la base → `avoidance.decel`.
+- [ ] Décélération réelle de `stop(SMOOTH)` → `control.max_accel_mps2` (ADR 0015).
+- [ ] Réglages de l'évitement : temps de réaction (lidar et âge du statut), distance d'arrêt réelle à 0,3 et 0,5 m/s comparée à la zone, marges, paliers, zone d'anticipation, masquage, limite au départ d'une ligne droite (Points à valider, ADR 0015) ; chaque valeur mesurée sort de `provisional`.
 - [ ] Dérive d'odométrie sur un parcours de 100 s → décision sur les recalages en cours de match (ADR).
 - [ ] Temps de planification et CPU par processus sur la Pi (< 50 % au total, aucun cœur > 80 %).
 - [ ] Temps du recalage automatique (< 30 s).
@@ -645,13 +657,24 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Démarrage par cordon d'au moins 500 mm qui ne reste pas attaché au robot (RG F.6).
 - [ ] BAU testé à chaque essai.
 
-### 21.3 Entraînement
+### 21.3 Essais face à un adversaire
+
+Les valeurs de l'évitement et la réaction du `Navigator` (attendre 1,5 s, replanifier, abandonner au 3e arrêt) sont des choix de départ, pas des réglages éprouvés (ADR 0015). Ces essais montrent comment le robot réagit face à un adversaire qui gêne, y compris exprès, et combien de points il marque quand même. Un évitement qui ne protège pas coûte 30 points (RG H.4) ; un évitement qui arrête trop souvent coûte des actions.
+
+- [ ] Adversaire d'essai : un second robot téléguidé, ou à défaut un obstacle de la taille d'un robot adverse déplacé à la main ; des PAMI adverses ensuite. Ce que le lidar en voit dépend de sa hauteur (Points à valider).
+- [ ] Rejouer sur table les scénarios de 11.5, puis des cas extrêmes : adversaire garé sur notre chemin, sur notre cible, devant la sortie de notre zone de départ, sur notre zone de fin ; adversaire qui nous suit, qui joue en miroir, qui nous bloque exprès, qui nous pousse ou fonce sur nous ; adversaire qui surgit tout près, sur le côté ou derrière, hors du champ du lidar (270°) ; adversaire garé tout contre le robot au départ d'une ligne droite (limite de l'ADR 0015).
+- [ ] Pour chaque essai, depuis les logs (9.3) et la Carte live : distance d'arrêt réelle, plus petite distance à l'adversaire, contact ou non, arrêts inutiles (sur nos constructions, les éléments, les bordures), temps perdu, issue (`ARRIVED`, contournement, `BLOCKED_BY_OPPONENT`), points marqués.
+- [ ] Robot bloqué longtemps : vérifier qu'il ne boucle pas sans fin entre arrêt, attente et replanification, d'une étape à l'autre, et que la fin de match (7.4) le ramène encore à temps. Les arbitres peuvent arrêter un match où les robots sont bloqués, si les deux équipes sont d'accord (RG H.3).
+- [ ] Ajuster d'après les résultats : réglages de l'évitement dans la config, retirés de `provisional` une fois mesurés ; `wait_s` et `max_stops`, qui ne sont pas dans `provisional` et que rien d'autre n'oblige à revoir ; `on_timeout` et ordre des étapes de chaque stratégie (7.3). Une règle de réaction qui change amende l'ADR 0015.
+- [ ] Décider si la stratégie doit s'adapter à l'adversaire pendant le match, par exemple ne plus revenir vers une zone où il a déjà bloqué le robot deux fois. Si oui : ADR, puis case en 7.3. Une adaptation ne doit jamais viser à gêner l'adversaire : « nuire sans construire » est de l'anti-jeu, 50 à 100 points de pénalité (RG H.4). Un adversaire qui nous bloque exprès peut l'être aussi, mais l'arbitre en décide : il faut s'y préparer.
+
+### 21.4 Entraînement
 
 - [ ] Trois stratégies prêtes : `homologation`, une principale, une prudente.
 - [ ] Chaque match de test rejoué sur la Carte live, écarts notés et corrigés.
 - [ ] Fiche « jour de match » : préparation en 3 min (RG H.1), procédure en cas de `FAULT`, rôle de chacun.
 
-### 21.4 Avant la coupe
+### 21.5 Avant la coupe
 
 - [ ] Gel de `main` une semaine avant, `hotfix/*` seulement.
 - [ ] Tag Git de la version de coupe, commit affiché dans l'écran Santé.
@@ -687,4 +710,4 @@ Chaque point bloque les cases indiquées.
 | Format UDP des échanges avec le calcul déporté, et contenu des observations (tags vus, pose sur la table, instant de l'image ; types provisoires de l'ADR 0011). Le modèle du monde les garde telles quelles ; leur lien avec les éléments (quel tag sur quel élément) en dépend (ADR 0012) | 17 |
 | Liste exacte des « aires adverses à accès exclusif » (RG H.4) : le règlement 2027 ne la donne pas explicitement, à faire confirmer (FAQ). Le vol de pierres dans le château adverse (RJ E.1) suppose d'approcher ses remparts, que l'on interdit pour l'instant | 2.4, 5.1, 7.2 |
 | Début exact de la phase d'attaque : « entre la 85e seconde et la fin du match » (RJ E.4.b) peut se lire t ≥ 84 s (la 85e seconde commence à 84 s) ou t ≥ 85 s. `scoring.json` dit 85 s pour l'instant ; une action faite avant la phase n'est pas comptée. À faire confirmer (FAQ). `MatchClock` (3.1) lit le début dans `scoring.json` sans trancher | 7.2 |
-| Dates de la pré-coupe et de la CDR 2027 | 21.4 |
+| Dates de la pré-coupe et de la CDR 2027 | 21.5 |
