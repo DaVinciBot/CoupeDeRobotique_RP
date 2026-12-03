@@ -1,10 +1,50 @@
 {
   "schema_version": 1,
   "kind": "cdr.robot",
+  "geometry": {
+    "radius_mm": 212,
+    "rear_mm": 150
+  },
+  "navigation": {
+    "margin_mm": 20,
+    "turn_penalty_mm": 100,
+    "reverse_max_distance_mm": 300,
+    "reverse_min_gain_deg": 45,
+    "reverse_max_speed_mps": 0.2,
+    "avoidance": {
+      "reaction_time_s": 0.18,
+      "margin_mm": 30,
+      "reduced_margin_mm": 10,
+      "reduced_speed_mps": 0.2,
+      "lookahead_mm": 500,
+      "slowdown_speed_mps": 0.3,
+      "mask_margin_mm": 30,
+      "wait_s": 1.5,
+      "max_stops": 3
+    }
+  },
+  "control": {
+    "max_accel_mps2": 1.0
+  },
   "world": {
     "lidar_tracks_ttl_s": 0.3,
     "remote_ttl_s": 0.3,
     "element_seen_ttl_s": 2,
     "odometry_history_s": 2
-  }
+  },
+  "provisional": [
+    "geometry.radius_mm",
+    "geometry.rear_mm",
+    "navigation.reverse_max_distance_mm",
+    "navigation.reverse_min_gain_deg",
+    "navigation.reverse_max_speed_mps",
+    "control.max_accel_mps2",
+    "navigation.avoidance.reaction_time_s",
+    "navigation.avoidance.margin_mm",
+    "navigation.avoidance.reduced_margin_mm",
+    "navigation.avoidance.reduced_speed_mps",
+    "navigation.avoidance.lookahead_mm",
+    "navigation.avoidance.slowdown_speed_mps",
+    "navigation.avoidance.mask_margin_mm"
+  ]
 }

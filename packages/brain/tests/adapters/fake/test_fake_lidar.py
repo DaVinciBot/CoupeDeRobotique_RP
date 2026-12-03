@@ -50,3 +50,16 @@ async def test_is_mute_while_the_script_gives_nothing() -> None:
     runner.cancel()
 
     assert wait.result() is None
+
+
+async def test_the_test_can_change_the_script_while_it_runs() -> None:
+    clock = FakeClock()
+    fake = FakeLidar(clock, period=0.1, tracks_at=lambda _t: ())
+    runner = asyncio.create_task(fake.run())
+    await clock.advance(0.1)
+
+    fake.tracks_at = lambda _t: (OPPONENT,)
+    await clock.advance(0.1)
+    runner.cancel()
+
+    assert fake.tracks().get() == TrackSet(stamp=0.2, tracks=(OPPONENT,))

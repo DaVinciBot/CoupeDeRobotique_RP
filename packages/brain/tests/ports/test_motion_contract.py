@@ -8,7 +8,7 @@ import asyncio
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 import pytest_asyncio
@@ -34,6 +34,7 @@ class MotionHarness:
     kill_link: Callable[[], None]  # the board stops answering
     received_stops: Callable[[], list[StopMode]]  # what the board received
     received_heartbeats: Callable[[], int]
+    received_speeds: Callable[[], list[float]]  # max_speed of each GOTO sent again
     start: Pose
     max_accel: float  # m/s², the MAX_ACCEL setting of the board (ADR 0003)
 
@@ -58,6 +59,7 @@ async def harness() -> AsyncIterator[MotionHarness]:
         kill_link=fake.silence,
         received_stops=lambda: [mode for _, mode in fake.stops],
         received_heartbeats=lambda: len(fake.heartbeats),
+        received_speeds=lambda: list(fake.speed_changes),
         start=START,
         max_accel=MAX_ACCEL,
     )
@@ -319,6 +321,70 @@ async def test_set_max_speed_is_false_once_the_goto_has_ended(harness: MotionHar
     assert task.result().state is MotionState.ARRIVED
 
     assert not await returned(harness, harness.port.set_max_speed(0.2))
+
+
+async def test_set_max_speed_never_goes_above_the_speed_of_the_goto(
+    harness: MotionHarness,
+) -> None:
+    # Sent again faster, a GOTO backwards would go over reverse_max_speed (ADR 0014, ADR 0015)
+    task = asyncio.create_task(harness.port.move(goto_ahead(harness, 2.0)))
+    await harness.advance(2.0)
+
+    assert await returned(harness, harness.port.set_max_speed(0.8))
+    await harness.advance(0.5)
+
+    assert harness.received_speeds() == []  # already at 0.5 m/s: nothing to send
+    assert last(harness).v == pytest.approx(0.5, abs=0.02)
+    task.cancel()
+    await harness.advance(0)
+
+
+async def test_set_max_speed_none_gives_the_goto_its_speed_back(harness: MotionHarness) -> None:
+    task = asyncio.create_task(harness.port.move(goto_ahead(harness, 3.0)))
+    await harness.advance(2.0)
+    assert await returned(harness, harness.port.set_max_speed(0.2))
+    await harness.advance(1.0)
+    assert last(harness).v == pytest.approx(0.2, abs=0.02)
+
+    assert await returned(harness, harness.port.set_max_speed(None))
+    await harness.advance(1.0)
+
+    assert last(harness).v == pytest.approx(0.5, abs=0.02)
+    assert harness.received_speeds() == [0.2, 0.5]
+    task.cancel()
+    await harness.advance(0)
+
+
+async def test_set_max_speed_sends_nothing_when_the_speed_does_not_change(
+    harness: MotionHarness,
+) -> None:
+    # Each MOVE resets the block detection of the board (ADR 0010)
+    task = asyncio.create_task(harness.port.move(goto_ahead(harness, 2.0)))
+    await harness.advance(1.0)
+
+    assert await returned(harness, harness.port.set_max_speed(None))
+    assert await returned(harness, harness.port.set_max_speed(0.3))
+    assert await returned(harness, harness.port.set_max_speed(0.3))
+
+    assert harness.received_speeds() == [0.3]
+    task.cancel()
+    await harness.advance(0)
+
+
+async def test_set_max_speed_bounds_nothing_on_a_goto_at_the_board_limit(
+    harness: MotionHarness,
+) -> None:
+    # max_speed 0 is the board limit: a step goes through, None gives the board limit back
+    cmd = replace(goto_ahead(harness, 3.0), max_speed=0.0)
+    task = asyncio.create_task(harness.port.move(cmd))
+    await harness.advance(1.0)
+
+    assert await returned(harness, harness.port.set_max_speed(0.3))
+    assert await returned(harness, harness.port.set_max_speed(None))
+
+    assert harness.received_speeds() == [0.3, 0.0]
+    task.cancel()
+    await harness.advance(0)
 
 
 @pytest.mark.parametrize("max_speed", [0.0, -0.1, math.nan, math.inf])

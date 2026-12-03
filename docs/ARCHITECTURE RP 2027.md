@@ -284,7 +284,7 @@ Jamais de données modifiables partagées entre threads : le code reste compatib
 | `adapters` | Teensy série, lidar, calcul déporté ; simulation ; rejeu de logs ; faux matériel | Les ports |
 | `app` | Lancement et choix des adaptateurs selon le profil (`match`, `test`, `sim`, `replay`) | Tout |
 
-Les types de valeurs qui passent par les ports (commandes de mouvement, statuts, pistes lidar) et le modèle du monde sont dans `domain` ; `ports` ne contient que les interfaces. La CI vérifie ces couches avec import-linter ([ADR 0008](adr/0008-brain-layers.md)).
+Les types de valeurs qui passent par les ports (commandes de mouvement, statuts, pistes lidar) et le modèle du monde sont dans `domain` ; `ports` ne contient que les interfaces, avec `Watch` et l'attente avec échéance `until`, qui comptent sur la `Clock` ([ADR 0010](adr/0010-clock-watch-motion-port.md), [ADR 0014](adr/0014-motion-plan-navigator.md)). La CI vérifie ces couches avec import-linter ([ADR 0008](adr/0008-brain-layers.md)).
 
 L'horloge est un port : en simulation, un match se joue en quelques secondes et les tests sont reproductibles. Contrat du port de mouvement : [ADR 0010](adr/0010-clock-watch-motion-port.md).
 
@@ -310,7 +310,7 @@ Toutes disponibles pour aarch64 en 3.14 : msgspec (messages, config, stratégies
 
 ### 5.5 Modèle du monde
 
-Un seul `WorldModel`, rempli par l'odométrie de la Teensy, les pistes lidar et le calcul déporté, et lu par la stratégie, la navigation, l'évitement et la télémétrie. Les données sont rangées dès réception : une décision lit l'état courant, sans attendre de paquet.
+Un seul `WorldModel`, rempli par l'odométrie de la Teensy, les pistes lidar et le calcul déporté, et lu par la stratégie, la navigation, l'évitement et la télémétrie. Les données sont rangées dès réception : une décision lit l'état courant, sans attendre de paquet. La navigation y lit les adversaires et nos constructions, mais prend la pose dans le statut de la Teensy, dont le `WorldModel` n'est qu'une copie ([ADR 0014](adr/0014-motion-plan-navigator.md)).
 
 - On lit un **snapshot immuable**, pour qu'un calcul ne voie pas les données changer en cours de route.
 - Chaque donnée garde **sa source et l'heure de sa mesure**, et a une **durée de vie** réglable au-delà de laquelle elle ne sert plus à décider.
@@ -444,13 +444,14 @@ Trois mécanismes indépendants : **un graphe de visibilité** pour trouver le c
 
 - La table est décrite dans `editions/cdr_2027/arena.json` (bordures, carrières, remparts, douves, cours, salles du trône, écuries) ; le côté jaune est le symétrique du bleu. La plateforme du calcul déporté, hors de l'aire de jeu, n'y est pas ([ADR 0002](adr/0002-arena-format.md)).
 - **Zones adverses interdites.** Entrer dans une « aire adverse à accès exclusif » donne un forfait (RG H.4). On interdit remparts, cour et salle du trône adverses.
-- Obstacles gonflés du rayon du robot + une marge (20 mm pour commencer) avec shapely : le robot devient un point.
+- Obstacles gonflés du rayon du robot + une marge (20 mm pour commencer) avec shapely : le robot devient un point. Les bordures aussi.
+- **Éléments de jeu encore en place** : ce sont aussi des obstacles, que le lidar ne voit peut-être pas (section 8.4). Pour prendre un élément, on vise une pose d'approche hors de l'obstacle, puis l'action finit par une courte ligne droite ([ADR 0013](adr/0013-navmap-planner.md)).
 
 ### 8.2 Chemin
 
 **Graphe de visibilité + A\*** : nœuds aux coins des obstacles gonflés, reliés quand le segment est libre. On obtient une suite de lignes droites, directement exécutable par la Teensy (tourner puis avancer). Les adversaires suivis sont ajoutés comme disques gonflés à chaque replanification.
 
-**Coût de calcul.** L'A\* qui ramait les années d'avant tournait sur une grille de 10 cm, soit environ 60 000 cases en Python pur. Ici, le graphe n'a qu'une centaine de nœuds : sa partie fixe (bordures, zones, nos constructions) est calculée une fois au chargement de la table et mise à jour seulement quand on pose une construction ; à chaque replanification, on n'ajoute que le départ, l'arrivée et les adversaires. On s'attend à quelques millisecondes, à mesurer sur la Pi. Le brain tourne en asyncio sur un seul thread : un calcul de quelques ms ne gêne pas les autres tâches (le heartbeat part toutes les 50 ms). Si la mesure dépasse une dizaine de ms, le calcul passe dans un thread (`asyncio.to_thread`, shapely libère le GIL).
+**Coût de calcul.** L'A\* qui ramait les années d'avant tournait sur une grille de 10 cm, soit environ 60 000 cases en Python pur. Ici, le graphe n'a qu'une centaine de nœuds : sa partie fixe (bordures, zones, éléments en place, nos constructions) est calculée une fois au chargement de la table, puis mise à jour seulement quand on pose une construction ou qu'on prend un élément ([ADR 0013](adr/0013-navmap-planner.md)) ; à chaque replanification, on n'ajoute que le départ, l'arrivée et les adversaires. On s'attend à quelques millisecondes, à mesurer sur la Pi. Le brain tourne en asyncio sur un seul thread : un calcul de quelques ms ne gêne pas les autres tâches (le heartbeat part toutes les 50 ms). Si la mesure dépasse une dizaine de ms, le calcul passe dans un thread (`asyncio.to_thread`, shapely libère le GIL).
 
 ### 8.3 Traitement du lidar (`dvb-lidar`)
 
@@ -474,9 +475,11 @@ La décision de s'arrêter reste dans le brain.
 
 **Taille de la zone de sécurité.** Elle dépend de la vitesse : distance parcourue pendant le temps de réaction du lidar (\~130 ms, balayage + retard) + distance de freinage, mesurée depuis l'avant du robot, plus une marge. Avec une décélération de 1 m/s² (à mesurer, l'asservissement freinera sans doute plus fort) : environ 85 mm à 0,3 m/s et 190 mm à 0,5 m/s, avant la marge. Avec 2 m/s², on tombe à environ 130 mm à 0,5 m/s. Les \~25 cm (190 mm + marge) ne valent donc qu'à 0,5 m/s ; la zone de ralentissement sert justement à réduire la vitesse, et donc la zone, quand un adversaire est proche.
 
-**Avec l'asservissement polaire**, le robot ne fait que des lignes droites et des rotations sur place, et s'arrête à chaque changement de direction. La surveillance suit ce découpage : en ligne droite, un rectangle devant le robot dans son sens de marche ; pendant une rotation sur place, le robot ne se déplace pas, on ne surveille que le cercle qu'il balaie (son rayon + une marge). La zone n'est jamais supprimée en match, seulement raccourcie (avec une vitesse réduite) près d'un élément de jeu.
+**Avec l'asservissement polaire**, le robot ne fait que des lignes droites et des rotations sur place, et s'arrête à chaque changement de direction. La surveillance suit ce découpage : en ligne droite, un rectangle devant le robot dans son sens de marche ; pendant une rotation sur place, le robot ne se déplace pas, on ne surveille que le cercle qu'il balaie (son rayon + une marge) ; la limite qui en découle au départ d'une ligne droite est décrite dans l'[ADR 0015](adr/0015-avoidance.md). La zone n'est jamais supprimée en match, seulement raccourcie (avec une vitesse réduite) près d'un élément de jeu.
 
 **Nos propres constructions.** Le brain sait où il a posé chaque pierre : ces constructions sont ajoutées aux obstacles fixes de la carte, et les points lidar qui tombent dessus (avec une marge de quelques cm) sont ignorés. Un robot adverse est bien plus gros que cette marge : s'il s'approche du mur, il sort de la zone masquée et reste détecté. Pour passer la porte du château, la zone de sécurité est raccourcie et la vitesse réduite, comme près d'un élément de jeu. Si une construction a bougé (pierre poussée ou ratée), ses points réapparaissent comme un obstacle : au pire le robot attend puis replanifie, il ne force jamais le passage. Ce qui est vu dépend aussi de la hauteur du lidar : un mur fait environ 330 mm, une tour 320 mm, une porte 430 mm.
+
+**Détails** dans l'[ADR 0015](adr/0015-avoidance.md) : zone prise au pire cas (le robot peut encore accélérer pendant le temps de réaction, qui compte aussi l'âge du statut moteur), paliers décidés sur une zone d'anticipation de longueur fixe pour qu'ils n'oscillent pas, renvoi de vitesse borné par le port moteur à la vitesse du `GOTO`, mode réduit automatique dès qu'un élément en place ou une de nos constructions est devant le robot, pistes sur nos constructions masquées pour l'évitement comme pour la planification, et réaction du `Navigator` (attente, nouveau chemin, abandon au 3e arrêt).
 
 **Limites sans autre capteur** : le lidar ne voit pas l'arrière (270°), donc on ne recule que lentement et sur de courtes distances, et la navigation préfère la marche avant. Selon sa hauteur, il peut aussi ne pas voir les obstacles bas (PAMI, pierres) : seuls ceux connus par la table sont évités.
 
@@ -591,8 +594,8 @@ L'asservissement est polaire : chaque déplacement est **une rotation sur place 
 | `move.mode` | Comportement |
 | --- | --- |
 | `forward` (défaut) | Tourne pour faire face à la cible, puis avance |
-| `reverse` | Tourne pour présenter l'arrière à la cible, puis recule (lentement, le lidar ne voit pas derrière) |
-| `auto` | Choisit `forward` ou `reverse` selon la rotation la plus courte ; recule seulement si la cible est proche (seuils dans la config) |
+| `reverse` | Recule sur la dernière ligne droite seulement, et au plus `reverse_max_distance` : avance jusque-là, tourne pour présenter l'arrière à la cible, puis recule (lentement, le lidar ne voit pas derrière, [ADR 0014](adr/0014-motion-plan-navigator.md)) |
+| `auto` | Choisit `forward` ou `reverse` selon la rotation la plus courte, celle vers la ligne suivante ou le cap final comprise ; recule seulement sur une ligne droite courte, jamais plus de `reverse_max_distance` d'affilée (seuils dans la config) |
 
 | `on_timeout` | Effet |
 | --- | --- |
