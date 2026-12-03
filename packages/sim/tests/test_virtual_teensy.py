@@ -257,6 +257,7 @@ def test_unplug_makes_the_serial_port_fail(teensy: VirtualTeensy, link: Link) ->
 
     with pytest.raises(OSError):
         link.collect(1.0)
+    teensy.unplug()  # still read, not a broken pipe: the firmware goes on
 
 
 def test_reset_teensy_stops_the_virtual_board(link: Link) -> None:

@@ -76,7 +76,7 @@ uv run --frozen pytest packages/sim
 
 Le premier lancement installe l'environnement, en quelques minutes ; ensuite, la compilation prend une quinzaine de secondes à chaque lancement depuis `/mnt/c`.
 
-Pour s'en servir à la main, par exemple avec `firmware/teensy_motor/bench/recalage.py` :
+Pour s'en servir à la main, par exemple avec `firmware/teensy_motor/bench/recalage.py` (sans bordures simulées, sa poussée finit « aucune bordure touchée ») :
 
 ```bash
 uv run --frozen python -c "from pathlib import Path; from dvb_sim.virtual_teensy import build; build(Path('/tmp'))"

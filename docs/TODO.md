@@ -518,7 +518,7 @@ Le firmware moteur (13.1 à 13.4) et usb_com v2 (12.3) n'ont tourné que sur PC 
 - [ ] Teensy inerte tant qu'elle n'a pas ses 17 réglages, puis `CONFIGURED` ; moteurs à l'arrêt au démarrage (R8).
 - [ ] Sens des moteurs (`L_DIR`, `R_DIR`) et des codeurs, résolution, diamètre et entraxe (Points à valider) : ligne droite de 1 m et tour sur place mesurés sur la table.
 - [ ] Chien de garde : script de banc arrêté en plein mouvement, puis câble USB débranché → le robot freine à `MAX_ACCEL` et coupe ses moteurs une fois arrêté.
-- [ ] Identification des moteurs par `START_TRACE` (échelon en boucle ouverte, section 8 du document d'asservissement), gains recalculés, puis valeurs de `simulation/plant.h` remplacées par les mesures.
+- [ ] Identification des moteurs par `START_TRACE` (échelon en boucle ouverte, section 8 du document d'asservissement), gains recalculés, puis valeurs de `simulation/plant.h` remplacées par les mesures, avec leurs copies dans `packages/sim/tests/test_virtual_teensy.py` et `bench/params.example.json`.
 - [ ] Chaque mouvement de l'ADR 0003 : `ROTATE_BY`, `ROTATE_TO`, `STRAIGHT` en avant et en arrière (signe de `v` en recul, Points à valider), `GOTO` avec et sans cap, en marche arrière, renvoyé avec une autre vitesse max ; `STOP` normal et urgent ; `ARRIVED` dans les tolérances.
 - [ ] Détection de blocage et recalage contre une bordure avec `bench/recalage.py` (`BLOCK_*`, `PUSH_VOLTAGE`).
 - [ ] BAU et V_bat, une fois câblés (Points à valider).

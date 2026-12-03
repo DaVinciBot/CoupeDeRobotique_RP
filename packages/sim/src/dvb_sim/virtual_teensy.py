@@ -21,7 +21,7 @@ START_TIMEOUT = 5.0  # s
 STOP_TIMEOUT = 2.0  # s
 
 
-def build(out_dir: Path, compiler: str = "g++") -> Path:
+def build(out_dir: Path) -> Path:
     """Compile the virtual Teensy in out_dir and return the program; errors go to stderr."""
     libraries = [
         library
@@ -46,7 +46,7 @@ def build(out_dir: Path, compiler: str = "g++") -> Path:
     program = out_dir / "virtual_teensy"
     subprocess.run(
         [
-            compiler,
+            "g++",
             "-std=gnu++17",
             "-Wall",
             "-DARDUINO=1",
@@ -66,7 +66,7 @@ class VirtualTeensy:
     The program stops with close(), or at the end of a `with` block.
     """
 
-    def __init__(self, program: Path, timeout: float = START_TIMEOUT) -> None:
+    def __init__(self, program: Path) -> None:
         # stdin stays open: the program stops at its end, even if this process is killed
         self._process = subprocess.Popen(
             [program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
@@ -74,12 +74,12 @@ class VirtualTeensy:
         commands, output = self._process.stdin, self._process.stdout
         assert commands is not None and output is not None  # opened as pipes
         self._commands: IO[str] = commands
-        ready, _, _ = select.select([output], [], [], timeout)
+        ready, _, _ = select.select([output], [], [], START_TIMEOUT)
         line = output.readline() if ready else ""
         output.close()
         if not line:
             self.close()
-            raise RuntimeError(f"the virtual Teensy gave no serial port within {timeout} s")
+            raise RuntimeError(f"the virtual Teensy gave no serial port within {START_TIMEOUT} s")
         self.port = line.strip()
 
     def unplug(self) -> None:

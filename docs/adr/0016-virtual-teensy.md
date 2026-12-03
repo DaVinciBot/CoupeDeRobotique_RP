@@ -50,8 +50,8 @@ La traduction des messages par `main.cpp` (`on_move`, préparation du statut…)
 **Pour la case 15.1** (décrit ici, codé avec elle). Le banc de tests du `MotionPort` (`tests/ports/test_motion_contract.py`) demande ce que la carte a reçu (`received_stops`, `received_heartbeats`, `received_speeds`) et une façon de couper le lien (`kill_link`).
 
 - **Messages reçus.** Le faux `Stream` copiera les octets reçus dans un fichier passé en argument au programme, et `VirtualTeensy` les décodera avec `FrameDecoder`. `main.cpp` reste intact, et le test lit ce que la carte a vraiment reçu, pas ce que l'adaptateur croit avoir envoyé.
-- **Couper le lien.** `kill_link` sera `unplug()`. Le rebranchement, nécessaire à la reconnexion automatique (15.1, [architecture 11.2](../ARCHITECTURE%20RP%202027.md#112-défaillances)), ouvrira un nouveau pseudo-terminal derrière un lien symbolique de chemin fixe, comme `/dev/dvb-motor`. `unplug()` ne change pas.
-- **Heartbeat.** La Teensy virtuelle exige un heartbeat à 20 Hz : le banc en enverra pendant tout le test, et `received_heartbeats` comptera à partir d'un instant donné.
+- **Couper le lien.** `kill_link` sera `unplug()`. Le rebranchement, nécessaire à la reconnexion automatique (15.1, [architecture 11.2](../ARCHITECTURE%20RP%202027.md#112-défaillances)), ouvrira un nouveau pseudo-terminal derrière un lien symbolique de chemin fixe, hors de `/dev` qui demande les droits root : l'adaptateur devra donc accepter un chemin de port donné, en plus de la recherche par numéro de série. `unplug()` ne change pas.
+- **Heartbeat.** Comme la vraie, la Teensy virtuelle arrête le robot après 200 ms sans heartbeat : le banc en enverra pendant tout le test (le brain le fait à 20 Hz), et `received_heartbeats` comptera à partir d'un instant donné.
 - **Vitesse.** La roue droite fictive plafonne à 0,045 × (12 − 1) ≈ 0,495 m/s, sous les 0,5 m/s des tests de contrat : il faudra baisser leur vitesse pour cette carte, ou attendre les valeurs identifiées.
 
 ## Alternatives écartées
