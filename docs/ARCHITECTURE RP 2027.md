@@ -679,7 +679,7 @@ Côté élec, le document d'asservissement impose déjà : BAU qui coupe la puis
 ### 12.1 Ce que simule `dvb-sim`
 
 - **Base roulante** : modèle tension → vitesse du premier ordre du document d'asservissement, frottements, glissement réglable, résolution des roues codeuses. La Teensy virtuelle exécute le même code de contrôle que la vraie (section 7.1).
-- **Teensy virtuelle** sur un pseudo-terminal (`pty`), avec le vrai protocole : le code série du brain est testé tel quel, watchdog compris (on peut la « débrancher » en plein match).
+- **Teensy virtuelle** sur un pseudo-terminal (`pty`), avec le vrai protocole : le code série du brain est testé tel quel, watchdog compris (on peut la « débrancher » en plein match). Linux seulement, WSL sous Windows ([ADR 0016](adr/0016-virtual-teensy.md)).
 - **Lidar** : lancer de rayons (bordures, balises, mâts adverses) avec bruit, trous et coupures, envoyé dans le même format UDP que le container : ni Docker ni ROS 2 en simulation et en CI.
 - **Adversaires scriptés** : immobile, aléatoire, bloqueur, miroir de notre stratégie, autre stratégie.
 - **Actionneurs et éléments de jeu** : durées, taux de réussite réglable (ex. 90 %), comportement et score fournis par le module d'édition.

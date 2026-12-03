@@ -19,7 +19,7 @@ Code du robot principal de l'équipe DaVinciBot, pour la Coupe de France de Robo
 | [git](https://git-scm.com/downloads) 2.54 ou plus récent | Hooks déclarés dans la config git : contrôle des push de Claude Code (ADR 0009) | Claude Code, tests de `tools/review_gate` (sautés hors CI avec un git plus ancien) |
 | [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/) (`pio`) | Compilation et tests des firmwares Teensy | `firmware/` seulement |
 | [pnpm](https://pnpm.io/installation) | Dépendances et build du dashboard | `dashboard/` seulement |
-| g++ | Tests du protocole usb_com (C++ compilé sur PC), tests `native` du firmware et simulation de la base roulante | Sans lui, les tests C++ d'usb_com sont sautés sur PC ; ils sont obligatoires en CI |
+| g++ | Tests du protocole usb_com (C++ compilé sur PC), tests `native` du firmware, simulation de la base roulante et Teensy virtuelle | Sans lui, les tests C++ d'usb_com et de la Teensy virtuelle sont sautés sur PC ; ils sont obligatoires en CI |
 
 Pour travailler sur le brain, uv suffit.
 
@@ -58,6 +58,29 @@ Simulation de la base roulante (courbes dans `firmware/teensy_motor/simulation/t
 
 ```bash
 powershell -ExecutionPolicy Bypass -File firmware/teensy_motor/simulation/run.ps1
+```
+
+Teensy virtuelle : le firmware moteur sur PC, derrière un pseudo-terminal ([ADR 0016](docs/adr/0016-virtual-teensy.md)). Il n'y a pas de pseudo-terminal sous Windows : ses tests y sont sautés, on les lance dans WSL (Ubuntu). Installation, une seule fois, dans WSL :
+
+```bash
+sudo apt install g++
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Puis, dans WSL, depuis le dépôt Windows (`/mnt/c/...`) ; l'environnement Python de WSL reste hors du dépôt, et le `.venv/` de Windows n'est pas touché :
+
+```bash
+export UV_PROJECT_ENVIRONMENT=~/.venvs/dvb-rp
+uv run --frozen pytest packages/sim
+```
+
+Le premier lancement installe l'environnement, en quelques minutes ; ensuite, la compilation prend une quinzaine de secondes à chaque lancement depuis `/mnt/c`.
+
+Pour s'en servir à la main, par exemple avec `firmware/teensy_motor/bench/recalage.py` :
+
+```bash
+uv run --frozen python -c "from pathlib import Path; from dvb_sim.virtual_teensy import build; build(Path('/tmp'))"
+/tmp/virtual_teensy    # écrit son port (/dev/pts/N) ; « unplug » le débranche, Ctrl+D l'arrête
 ```
 
 Dashboard, dans `dashboard/` :
