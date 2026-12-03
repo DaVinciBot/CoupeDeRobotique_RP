@@ -1,5 +1,6 @@
 /**
- * Simulated rolling base, shared by the simulation and the native tests.
+ * Simulated rolling base, shared by the simulation, the native tests and the
+ * virtual Teensy.
  *
  * Each wheel is the first order model of the control design document
  * (section 5): tau * dv/dt = K * u - v, with a dead zone for the dry
@@ -89,16 +90,17 @@ class Plant {
                 this->vbat, this->emergency_stop};
     }
 
-    // Applies the voltages during one period
-    void apply(const motion::Outputs& u) {
+    // Applies the voltages during one period of dt seconds
+    void apply(const motion::Outputs& u, double dt = TS) {
         // the emergency stop cuts the power of the drivers (R1)
         double u_left = this->emergency_stop ? 0.0 : u.u_left;
         double u_right = this->emergency_stop ? 0.0 : u.u_right;
         bool wall_left = this->walls && this->rear_corner_on_wall(1.0);
         bool wall_right = this->walls && this->rear_corner_on_wall(-1.0);
 
-        double d_left = this->update_wheel(this->left, u_left, wall_left);
-        double d_right = this->update_wheel(this->right, u_right, wall_right);
+        double d_left = this->update_wheel(this->left, u_left, wall_left, dt);
+        double d_right =
+            this->update_wheel(this->right, u_right, wall_right, dt);
 
         double d = (d_left + d_right) / 2.0;
         double d_theta = (d_right - d_left) / TRACK_WIDTH;
@@ -119,20 +121,20 @@ class Plant {
     }
 
     // Returns the distance travelled by the wheel during the period
-    static double update_wheel(Wheel& wheel, double u, bool wall) {
+    static double update_wheel(Wheel& wheel, double u, bool wall, double dt) {
         const int sub_steps = 50;
         double useful = fmax(fabs(u) - DEAD_ZONE, 0.0);
         double u_effective = u >= 0.0 ? useful : -useful;
 
         double before = wheel.distance;
-        double dt = TS / sub_steps;
+        double step = dt / sub_steps;
         for (int i = 0; i < sub_steps; i++) {
-            wheel.speed += dt * (wheel.k * u_effective - wheel.speed) / TAU;
+            wheel.speed += step * (wheel.k * u_effective - wheel.speed) / TAU;
             // against the border, the wheel cannot go backwards any more
             if (wheel.blocked || (wall && wheel.speed < 0.0)) {
                 wheel.speed = 0.0;
             }
-            wheel.distance += wheel.speed * dt;
+            wheel.distance += wheel.speed * step;
         }
         return wheel.distance - before;
     }
