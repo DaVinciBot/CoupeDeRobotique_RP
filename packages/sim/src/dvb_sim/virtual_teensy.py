@@ -5,6 +5,7 @@ the simulated wheels of simulation/plant.h, in real time (docs/adr/0016-virtual-
 Linux only: Windows has no pseudo-terminal, WSL has.
 """
 
+import contextlib
 import select
 import subprocess
 from pathlib import Path
@@ -89,7 +90,9 @@ class VirtualTeensy:
 
     def close(self) -> None:
         """Stop the program: it ends with its standard input."""
-        self._commands.close()
+        # a program already stopped (RESET_TEENSY) may leave an unsent command
+        with contextlib.suppress(BrokenPipeError):
+            self._commands.close()
         try:
             self._process.wait(STOP_TIMEOUT)
         except subprocess.TimeoutExpired:

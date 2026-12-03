@@ -30,15 +30,15 @@ La traduction des messages par `main.cpp` (`on_move`, préparation du statut…)
 
 **Temps réel, un seul fil.** À chaque période, les roues avancent de la période écoulée, puis le firmware lit les codeurs et appelle la fonction du timer. `loop()` tourne après chaque période et à chaque octet reçu. Le temps simulé (`millis()`, `time_ms` du statut) avance d'une période à chaque tour.
 
-- **Retard du PC.** Un PC en retard d'une période entière (CI chargée) ne rattrape pas les périodes manquées : le temps simulé attend. Rattraper en rafale ferait traiter d'un coup les heartbeats reçus pendant le retard, puis compter des dizaines de périodes sans heartbeat : le chien de garde se déclencherait à tort.
-- **Interruptions.** Le timer ne passe jamais au milieu de `loop()` : les courses entre l'interruption et `loop()` ne sont pas reproduites.
+- **Retard du PC.** Un PC en retard d'une période entière (CI chargée) ne rattrape pas les périodes manquées : le temps simulé attend. Rattraper en rafale ferait traiter d'un coup les heartbeats reçus pendant le retard, puis compter des dizaines de périodes sans heartbeat : le chien de garde se déclencherait à tort. En contrepartie, l'horloge de la Teensy virtuelle prend alors du retard sur l'heure réelle, et un trou de heartbeat qui tombe pendant un retard n'est pas vu. Le fil des tests qui envoie le heartbeat, lui, n'est pas protégé : bloqué plus de 150 ms environ, il déclenche vraiment le chien de garde. C'est la piste à suivre si un test échoue de temps en temps en CI.
+- **Ce que la Teensy virtuelle ne montre pas**, à essayer sur la carte (13.6) : les courses entre l'interruption du timer et `loop()` (le timer ne passe jamais au milieu de `loop()`), la durée de l'interruption à 1 ms de période, l'USB réel (un envoi qui bloque `loop()` quand la Pi ne lit pas), les codeurs lus par interruption, le PWM et sa compensation par V_bat.
 - **Matchs accélérés.** Ils restent à `SimMotion` (11.2) : avec la Teensy virtuelle, un match dure 100 s.
 
 **Linux seulement.** Le pseudo-terminal (`posix_openpt`) n'existe pas sous Windows : les tests y sont sautés, et on les lance dans WSL. La CI (ubuntu) et la Pi sont sous Linux.
 
 - **Mode brut.** Le côté esclave, celui qu'ouvre le brain, est en mode brut : sans écho, sans édition de ligne, sans octet traduit.
 - **Descripteur esclave gardé.** Le programme garde son propre descripteur sur l'esclave. Sans lui, le côté maître échouerait chaque fois que le brain ferme le port.
-- **Personne ne lit.** Les statuts s'accumulent dans le pseudo-terminal, plusieurs secondes durant : à l'ouverture, le brain vide l'entrée (`reset_input_buffer`). Une fois le pseudo-terminal plein, une trame part entière ou pas du tout, jamais coupée.
+- **Personne ne lit.** Au-delà de 4 000 octets en attente (environ 5 s de statuts), une trame est jetée entière : le pseudo-terminal n'est jamais plein, donc aucune trame n'est coupée. pyserial vide l'entrée à l'ouverture du port ; un adaptateur qui ne le ferait pas lirait ces vieux statuts, alors que la vraie carte ne garde rien port fermé.
 
 **Pilotage par l'entrée standard.** Le programme écrit le chemin du port sur sa sortie standard, puis lit des commandes sur son entrée :
 

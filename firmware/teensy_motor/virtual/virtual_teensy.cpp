@@ -21,6 +21,7 @@
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 #include <chrono>
@@ -55,6 +56,8 @@ uint64_t simulated_us = 0;  // simulated time since start-up
 // slave side kept open: without a reader, the master side would fail each
 // time the brain closes the port
 int slave_fd = -1;
+// messages waiting for the brain, at most: about 5 s of statuses
+const size_t MAX_WAITING = 4000;  // bytes
 
 }  // namespace
 
@@ -79,24 +82,15 @@ int Stream::read() {
 }
 
 size_t Stream::write(const uint8_t* data, size_t size) {
-    this->flush();
-    if (this->fd < 0 || !this->rest.empty()) {
+    // bytes not read yet by the brain, kept under the 4096 bytes of the line
+    // discipline: the pseudo-terminal always takes a whole frame
+    int waiting = 0;
+    if (this->fd < 0 || ioctl(slave_fd, FIONREAD, &waiting) != 0 ||
+        waiting + size > MAX_WAITING) {
         return 0;
     }
     ssize_t sent = ::write(this->fd, data, size);
-    size_t done = sent > 0 ? (size_t)sent : 0;
-    this->rest.assign(data + done, data + size);
-    return size;
-}
-
-void Stream::flush() {
-    if (this->fd < 0 || this->rest.empty()) {
-        return;
-    }
-    ssize_t sent = ::write(this->fd, this->rest.data(), this->rest.size());
-    if (sent > 0) {
-        this->rest.erase(this->rest.begin(), this->rest.begin() + sent);
-    }
+    return sent > 0 ? (size_t)sent : 0;
 }
 
 void ResetRegister::operator=(uint32_t value) {
@@ -261,6 +255,5 @@ int main() {
                 next = now + std::chrono::microseconds(period_us);
             }
         }
-        Serial.flush();
     }
 }

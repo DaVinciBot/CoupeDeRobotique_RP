@@ -24,22 +24,20 @@ uint32_t millis();
 inline void analogWriteFrequency(uint8_t, float) {}
 inline void analogWriteResolution(uint32_t) {}
 
-// Serial port on the pseudo-terminal. A frame the pseudo-terminal cannot
-// take is kept and sent first, the next ones are dropped meanwhile: frames
-// are lost whole, as when nobody reads the USB port.
+// Serial port on the pseudo-terminal. While nobody reads, a frame is dropped
+// whole once a few seconds of messages wait, as when nobody reads the USB
+// port: the pseudo-terminal never fills, so no frame is ever cut.
 class Stream {
    public:
     void begin(uint32_t) {}
     int available();
     int read();
     size_t write(const uint8_t* data, size_t size);
-    // sends what is left of the last frame
-    void flush();
+    void flush() {}
 
     int fd = -1;  // master side of the pseudo-terminal, -1 once unplugged
     std::vector<uint8_t> input;  // received, not read yet
     size_t next = 0;             // next byte of input to read
-    std::vector<uint8_t> rest;   // end of a frame not sent yet
 };
 
 class usb_serial_class : public Stream {};
