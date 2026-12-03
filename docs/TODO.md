@@ -510,6 +510,19 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Bibliothèque de contrôle (case 13.1) compilée en `native`, sur un pseudo-terminal (`pty`), avec le vrai protocole (case 12.3) et le watchdog (12.1).
 - [ ] Option « débrancher » : couper le pseudo-terminal à la demande, pour tester la perte du lien (case 15.1).
 
+### 13.6 Essais sur la vraie Teensy moteur
+
+Le firmware moteur (13.1 à 13.4) et usb_com v2 (12.3) n'ont tourné que sur PC : tests `native`, simulation et tests d'usb_com, sans accès au robot avant janvier 2027. Ils sont mergés sans essai sur la carte. Ces essais passent avant toute case qui roule sur la table (15.1, 21) ; les valeurs de `simulation/plant.h` sont fictives.
+
+- [ ] Flash en `teensy41`, puis côté Pi : `MOTION_STATUS` reçu toutes les 50 ms, trames COBS et CRC-16 sans erreur sur le vrai USB, `NACK` suivi du renvoi, `boot_id` qui change à chaque redémarrage.
+- [ ] Teensy inerte tant qu'elle n'a pas ses 17 réglages, puis `CONFIGURED` ; moteurs à l'arrêt au démarrage (R8).
+- [ ] Sens des moteurs (`L_DIR`, `R_DIR`) et des codeurs, résolution, diamètre et entraxe (Points à valider) : ligne droite de 1 m et tour sur place mesurés sur la table.
+- [ ] Chien de garde : script de banc arrêté en plein mouvement, puis câble USB débranché → le robot freine à `MAX_ACCEL` et coupe ses moteurs une fois arrêté.
+- [ ] Identification des moteurs par `START_TRACE` (échelon en boucle ouverte, section 8 du document d'asservissement), gains recalculés, puis valeurs de `simulation/plant.h` remplacées par les mesures.
+- [ ] Chaque mouvement de l'ADR 0003 : `ROTATE_BY`, `ROTATE_TO`, `STRAIGHT` en avant et en arrière (signe de `v` en recul, Points à valider), `GOTO` avec et sans cap, en marche arrière, renvoyé avec une autre vitesse max ; `STOP` normal et urgent ; `ARRIVED` dans les tolérances.
+- [ ] Détection de blocage et recalage contre une bordure avec `bench/recalage.py` (`BLOCK_*`, `PUSH_VOLTAGE`).
+- [ ] BAU et V_bat, une fois câblés (Points à valider).
+
 ---
 
 ## 14. Firmware Teensy actionneurs — `firmware/teensy_actuators`
