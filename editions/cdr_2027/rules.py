@@ -16,6 +16,7 @@ from dvb_brain.domain.symmetry import mirror_side
 from dvb_brain.domain.world import WorldSnapshot
 
 from .actions import ActionType
+from .table import STONE, grail_of, quarry_stacks, tagged
 
 _MAX_STORED = 3  # RJ E.1.b: stones stored in the courtyard of the castle
 _ATTACK = "attack"  # phase of scoring.json (RJ E.4.b)
@@ -30,27 +31,18 @@ class Rules:
     def __init__(self, arena: Arena, scoring: Scoring) -> None:
         self._arena = arena
         self._attack = scoring.phase_starts[_ATTACK]
-        self._stones = frozenset(e.id for e in arena.elements.values() if e.kind == "stone")
-        quarries = _union(_tagged(arena, "quarry", None))
-        self._in_quarries = frozenset(
-            i for i in self._stones if quarries.covers(arena.elements[i].footprint())
-        )
+        self._stones = frozenset(e.id for e in arena.elements.values() if e.kind == STONE)
+        self._in_quarries = frozenset(quarry_stacks(arena))
+        self._grail = {side: grail_of(arena, side) for side in Side}
         table = box(0.0, 0.0, arena.width, arena.depth)
-        self._grail: dict[Side, str] = {}
         self._courtyard: dict[Side, BaseGeometry] = {}
         self._ramparts: dict[Side, BaseGeometry] = {}
         self._raise_area: dict[Side, BaseGeometry] = {}
         self._out_of_castle: dict[Side, tuple[Polygon, ...]] = {}
         for side in Side:
-            throne_room = _union(_tagged(arena, "throne_room", side))
-            (self._grail[side],) = (
-                e.id
-                for e in arena.elements.values()
-                if e.kind == "grail" and throne_room.covers(Point(e.pose.x, e.pose.y))
-            )
-            self._courtyard[side] = _union(_tagged(arena, "courtyard", side))
+            self._courtyard[side] = _union(tagged(arena, "courtyard", side))
             self._ramparts[side] = _union(
-                _tagged(arena, "wall", side) + _tagged(arena, "tower", side)
+                tagged(arena, "wall", side) + tagged(arena, "tower", side)
             )
             castle = self._courtyard[side].union(self._ramparts[side])
             constructions = _union(arena.zones_of(ZoneKind.CONSTRUCTION, side))
@@ -132,10 +124,6 @@ class Rules:
         if robot is None or not self._raise_area[side].covers(robot):
             return "RG F.3, RJ E.1.b: above 350 mm only in a construction zone or the castle"
         return None
-
-
-def _tagged(arena: Arena, tag: str, side: Side | None) -> tuple[Zone, ...]:
-    return tuple(z for z in arena.zones.values() if tag in z.tags and z.owner is side)
 
 
 def _union(zones: tuple[Zone, ...]) -> BaseGeometry:

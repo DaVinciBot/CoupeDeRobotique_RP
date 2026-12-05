@@ -62,6 +62,30 @@ La case « une action qui commande le `MotionPort` attend `lidar_alive` » est a
 
 L'exécuteur crée un contexte par action.
 
+### Actions 2027 (`editions/cdr_2027/actions.py`)
+
+Les séquences sont plausibles, en attendant la méca (TODO 14) : elles servent à jouer une stratégie en simulation, pas à décrire le robot.
+
+- **Noms et valeurs.**
+  - Les noms d'actionneurs et de positions sont dans le code ([architecture, section 10](../ARCHITECTURE%20RP%202027.md#10-actionneurs)) : `gripper` `open` / `closed`, `lift` `low` / `carry` / `high`, `launcher` `armed` / `fire`. La case 9.2 vérifiera qu'ils existent dans `robot.json`.
+  - Les valeurs sont dans `editions/cdr_2027/actions.json`, toutes dans sa liste `provisional` : approche et sa vitesse, distance entre le centre du robot et l'élément tenu, délai des actionneurs, hauteur de transport, nombre de tirs.
+- **Séquences.**
+  - Une action part de la pose de son étape. Elle s'approche en ligne droite, commande les actionneurs, puis recule de la même distance.
+  - Un élément posé l'est devant le robot, en travers. Une construction posée est déclarée comme obstacle ([ADR 0013](0013-navmap-planner.md)) ; pour une porte, seulement ses deux piliers.
+- **Ce que fait chaque action.**
+  - `pick_stones` prend toute la pile de la carrière de la pierre `element_id`.
+  - `build_wall`, `build_tower` et `build_gate` posent 3, 1 et 3 pierres (RJ E.1.b).
+  - `store_stones` pose toutes les pierres portées.
+  - `raise_grail` prend notre Graal là où il est. Une fois porté, la même action le pose, levé, sur ce qui est devant le robot. Une stratégie la donne donc deux fois : dans la salle du trône, puis devant le support.
+  - `shoot_balls` arme puis tire chaque boulet.
+- **Ordre des déclarations.**
+  - Une pierre est déclarée portée une fois la pince fermée.
+  - Le Graal est déclaré porté dès que la pince commence à se fermer : tenu ou non, le robot doit le garder dans le château (RJ E.2.b, [ADR 0018](0018-rules-2027.md)).
+- **Issues.**
+  - Un actionneur `BLOCKED` ou `TIMEOUT`, une ligne droite qui n'arrive pas, ou des pierres qui manquent pour construire donnent `FAILED`.
+  - Une carrière vide, un Graal qui n'est plus à sa place, ou une pince déjà pleine donnent `SKIPPED`.
+- **Tests.** Les tests de l'édition lisent les bornes de recul dans `config/robot.json`, et `max_height` dans `config/match.json` pour la hauteur de transport. `FakeActuators` garde la liste de ses commandes (`commands`), comme `FakeMotion.moves`.
+
 ## Alternatives écartées
 
 - **Changements dans l'`ActionResult`**, appliqués à la fin de l'action : une action annulée ne rend rien, et ses changements seraient perdus. Par exemple, un Graal pris mais inconnu du monde serait emmené hors du château (RJ E.2.b).

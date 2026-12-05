@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "cdr.actions",
+  "approach_mm": 100,
+  "approach_speed_mps": 0.15,
+  "hold_mm": 260,
+  "actuator_timeout_s": 2.0,
+  "carry_lift_mm": 10,
+  "shots": 4,
+  "provisional": [
+    "approach_mm",
+    "approach_speed_mps",
+    "hold_mm",
+    "actuator_timeout_s",
+    "carry_lift_mm",
+    "shots"
+  ]
+}
