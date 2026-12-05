@@ -10,7 +10,7 @@ def test_edition_loads() -> None:
     edition = load_edition("cdr_2027")
 
     assert edition.id == "cdr_2027"
-    assert len(edition.arena.elements) == 30  # RJ D.4: the stones
+    assert len(edition.arena.elements) == 32  # RJ D.4: the stones; RJ E.2.b: a Grail per side
     assert edition.scoring.phase_starts["attack"] == 85.0  # RJ E.4.b
 
 

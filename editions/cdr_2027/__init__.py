@@ -25,7 +25,7 @@ class _Edition:
     scoring: Scoring
 
     def rules(self) -> MatchRules:
-        return Rules(self.arena)
+        return Rules(self.arena, self.scoring)
 
     def register_actions(self, registry: ActionRegistry) -> None:
         pass  # no game action yet (TODO 7.1)

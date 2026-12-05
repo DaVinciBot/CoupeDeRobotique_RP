@@ -22,6 +22,7 @@ from dvb_brain.domain.arena import Arena, Side, Zone
 from dvb_brain.domain.navmap import NavigationSettings
 from dvb_brain.domain.robot import RobotGeometry
 from dvb_brain.domain.safety_zone import AvoidanceSettings
+from dvb_brain.domain.strategy_model import Action
 from dvb_brain.domain.world import WorldLifetimes, WorldModel, WorldSnapshot
 from dvb_brain.services.avoidance import Avoidance
 from dvb_brain.services.navigator import Navigator
@@ -111,6 +112,11 @@ class FakeRules:
 
     def forbidden_zones(self, side: Side, world: WorldSnapshot) -> tuple[Polygon, ...]:
         return self.forbidden
+
+    def action_refusal(
+        self, side: Side, action: Action, world: WorldSnapshot, t: float
+    ) -> str | None:
+        return None
 
 
 @pytest.fixture

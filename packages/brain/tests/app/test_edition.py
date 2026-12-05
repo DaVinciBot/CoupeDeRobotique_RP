@@ -12,6 +12,7 @@ from dvb_brain.domain.arena import Arena, Side, Zone, ZoneKind
 from dvb_brain.domain.decoding import SchemaError
 from dvb_brain.domain.match_rules import MatchRules
 from dvb_brain.domain.scoring import Scoring
+from dvb_brain.domain.strategy_model import Action
 from dvb_brain.domain.world import WorldLifetimes, WorldModel, WorldSnapshot
 from dvb_brain.services.actions import ActionRegistry
 
@@ -23,6 +24,11 @@ class FakeRules:
 
     def forbidden_zones(self, side: Side, world: WorldSnapshot) -> tuple[Polygon, ...]:
         return ()
+
+    def action_refusal(
+        self, side: Side, action: Action, world: WorldSnapshot, t: float
+    ) -> str | None:
+        return None
 
 
 @dataclass(frozen=True, slots=True)
