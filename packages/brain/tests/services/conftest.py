@@ -1,23 +1,30 @@
-"""Fixtures of the service tests: the world model and the avoidance on the fake lidar (TODO 6).
+"""Fixtures of the service tests: the world model, the avoidance on the fake lidar and the
+navigator on the fake motor board (TODO 5.4, 6).
 
-The tests script what the lidar sees by replacing fake_lidar.tracks_at.
+The tests script what the lidar sees by replacing fake_lidar.tracks_at, and the rules of the
+edition by setting the fields of the rules fixture.
 """
 
 import asyncio
+import math
 from collections.abc import AsyncIterator
 from contextlib import suppress
+from dataclasses import dataclass
 
 import pytest
 import pytest_asyncio
+from shapely import Polygon
 
 from dvb_brain.adapters.fake.clock import FakeClock
 from dvb_brain.adapters.fake.lidar import FakeLidar
 from dvb_brain.adapters.fake.motion import FakeMotion
-from dvb_brain.domain.arena import Arena
+from dvb_brain.domain.arena import Arena, Side, Zone
+from dvb_brain.domain.navmap import NavigationSettings
 from dvb_brain.domain.robot import RobotGeometry
 from dvb_brain.domain.safety_zone import AvoidanceSettings
-from dvb_brain.domain.world import WorldLifetimes, WorldModel
+from dvb_brain.domain.world import WorldLifetimes, WorldModel, WorldSnapshot
 from dvb_brain.services.avoidance import Avoidance
+from dvb_brain.services.navigator import Navigator
 
 LIFETIMES = WorldLifetimes(lidar_tracks=0.3, remote=0.3, element_seen=2.0, odometry_history=2.0)
 
@@ -82,3 +89,56 @@ async def avoidance(
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+
+
+@pytest.fixture
+def navigation_settings() -> NavigationSettings:
+    return NavigationSettings(
+        margin=0.02,
+        turn_penalty=0.1,
+        reverse_max_distance=0.3,
+        reverse_min_gain=math.radians(45),
+        reverse_max_speed=0.2,
+    )
+
+
+@dataclass
+class FakeRules:
+    forbidden: tuple[Polygon, ...] = ()
+
+    def end_zones(self, side: Side) -> tuple[Zone, ...]:
+        return ()
+
+    def forbidden_zones(self, side: Side, world: WorldSnapshot) -> tuple[Polygon, ...]:
+        return self.forbidden
+
+
+@pytest.fixture
+def rules() -> FakeRules:
+    return FakeRules()
+
+
+@pytest.fixture
+def navigator(
+    clock: FakeClock,
+    fake_motion: FakeMotion,
+    world: WorldModel,
+    arena: Arena,
+    rules: FakeRules,
+    geometry: RobotGeometry,
+    navigation_settings: NavigationSettings,
+    avoidance: Avoidance,
+    avoidance_settings: AvoidanceSettings,
+) -> Navigator:
+    return Navigator(
+        fake_motion,
+        clock,
+        world,
+        arena,
+        Side.BLUE,
+        rules,
+        geometry,
+        navigation_settings,
+        avoidance.status(),
+        avoidance_settings,
+    )

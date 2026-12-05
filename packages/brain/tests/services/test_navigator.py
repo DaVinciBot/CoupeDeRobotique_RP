@@ -15,12 +15,12 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from shapely import LineString, Point, Polygon, box
+from shapely import LineString, Point, box
 
 from dvb_brain.adapters.fake.clock import FakeClock
 from dvb_brain.adapters.fake.lidar import FakeLidar, TrackScript
 from dvb_brain.adapters.fake.motion import FakeMotion
-from dvb_brain.domain.arena import Arena, Side, Zone
+from dvb_brain.domain.arena import Arena, Side
 from dvb_brain.domain.geometry import Pose, Vec2
 from dvb_brain.domain.motion import MotionState, MotionStatus, MoveCommand, MoveKind, StopMode
 from dvb_brain.domain.motion_plan import Border
@@ -28,64 +28,16 @@ from dvb_brain.domain.navmap import NavigationSettings
 from dvb_brain.domain.robot import RobotGeometry
 from dvb_brain.domain.safety_zone import AvoidanceSettings
 from dvb_brain.domain.strategy_model import Move, MoveMode, Tolerance
-from dvb_brain.domain.world import Construction, Track, WorldModel, WorldSnapshot
+from dvb_brain.domain.world import Construction, Track, WorldModel
 from dvb_brain.ports.watch import Watch
 from dvb_brain.services.avoidance import Avoidance, AvoidanceStatus, ObstacleStop, StopCause
 from dvb_brain.services.navigator import Navigator, NavResult
 
 pytestmark = pytest.mark.asyncio
 
-SETTINGS = NavigationSettings(
-    margin=0.02,
-    turn_penalty=0.1,
-    reverse_max_distance=0.3,
-    reverse_min_gain=math.radians(45),
-    reverse_max_speed=0.2,
-)
 SPEED = 0.5  # m/s, max speed of the steps
 DEADLINE = 20.0  # s, far beyond every move of these tests
 LIDAR_PERIOD = 0.1  # s, of the fake lidar in tests/conftest.py
-
-
-@dataclass
-class FakeRules:
-    forbidden: tuple[Polygon, ...] = ()
-
-    def end_zones(self, side: Side) -> tuple[Zone, ...]:
-        return ()
-
-    def forbidden_zones(self, side: Side, world: WorldSnapshot) -> tuple[Polygon, ...]:
-        return self.forbidden
-
-
-@pytest.fixture
-def rules() -> FakeRules:
-    return FakeRules()
-
-
-@pytest.fixture
-def navigator(
-    clock: FakeClock,
-    fake_motion: FakeMotion,
-    world: WorldModel,
-    arena: Arena,
-    rules: FakeRules,
-    geometry: RobotGeometry,
-    avoidance: Avoidance,
-    avoidance_settings: AvoidanceSettings,
-) -> Navigator:
-    return Navigator(
-        fake_motion,
-        clock,
-        world,
-        arena,
-        Side.BLUE,
-        rules,
-        geometry,
-        SETTINGS,
-        avoidance.status(),
-        avoidance_settings,
-    )
 
 
 def target(
@@ -158,7 +110,7 @@ async def test_goes_around_a_forbidden_zone_of_the_rules(
     clock: FakeClock,
     fake_motion: FakeMotion,
     navigator: Navigator,
-    rules: FakeRules,
+    rules: Any,
     geometry: RobotGeometry,
 ) -> None:
     zone = box(0.6, 0.0, 0.9, 0.6)
@@ -294,7 +246,10 @@ async def test_only_the_heading_is_corrected_on_the_spot(
 
 
 async def test_reverse_backs_up_the_end_of_a_long_line_only(
-    clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator
+    clock: FakeClock,
+    fake_motion: FakeMotion,
+    navigator: Navigator,
+    navigation_settings: NavigationSettings,
 ) -> None:
     result = await run(clock, navigator.go_to(target(1.25, 0.25, mode=MoveMode.REVERSE), DEADLINE))
 
@@ -302,7 +257,7 @@ async def test_reverse_backs_up_the_end_of_a_long_line_only(
     forward, backward = fake_motion.moves
     assert (forward.x, forward.y, forward.reverse) == pytest.approx((0.95, 0.25, False))
     assert (backward.x, backward.y, backward.reverse) == (1.25, 0.25, True)
-    assert backward.max_speed == SETTINGS.reverse_max_speed
+    assert backward.max_speed == navigation_settings.reverse_max_speed
     assert_pose(last(fake_motion).pose, 1.25, 0.25, math.pi)
 
 
@@ -373,6 +328,46 @@ async def test_push_until_blocked_refuses_a_push_the_board_ignores_or_too_long_b
         await navigator.push_until_blocked(distance, DEADLINE)
 
 
+async def test_straight_moves_in_a_line_at_the_speed_of_the_action(
+    clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator
+) -> None:
+    status = await run(clock, navigator.straight(0.1, 0.1, DEADLINE))
+
+    assert status is not None
+    assert status.state is MotionState.ARRIVED
+    assert fake_motion.moves == [MoveCommand(MoveKind.STRAIGHT, distance=0.1, max_speed=0.1)]
+    assert_pose(status.pose, 0.35, 0.25, 0.0)
+
+
+async def test_straight_backs_up_within_the_reverse_limits(
+    clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator
+) -> None:
+    status = await run(clock, navigator.straight(-0.2, 0.2, DEADLINE))
+
+    assert status is not None
+    assert status.state is MotionState.ARRIVED
+    assert_pose(status.pose, 0.05, 0.25, 0.0)
+
+
+@pytest.mark.parametrize(
+    ("distance", "max_speed", "match"),
+    [
+        (0.0, 0.1, "distance"),
+        (math.nan, 0.1, "distance"),
+        (-0.31, 0.1, "distance"),  # backwards, the lidar sees nothing (ADR 0014)
+        (0.1, 0.0, "max_speed"),  # 0 would be the board limit: the action chooses a low speed
+        (0.1, math.nan, "max_speed"),
+        (-0.1, 0.21, "max_speed"),
+    ],
+)
+async def test_straight_refuses_a_move_out_of_its_limits(
+    fake_motion: FakeMotion, navigator: Navigator, distance: float, max_speed: float, match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        await navigator.straight(distance, max_speed, DEADLINE)
+    assert fake_motion.moves == []
+
+
 @pytest.mark.parametrize(
     ("border", "block_after", "expected"),
     [
@@ -417,7 +412,7 @@ async def test_recalibrate_refuses_a_push_that_is_not_backwards_or_too_long(
 
 
 @pytest.mark.parametrize("deadline", [math.inf, math.nan])
-@pytest.mark.parametrize("call", ["go_to", "push_until_blocked", "recalibrate"])
+@pytest.mark.parametrize("call", ["go_to", "push_until_blocked", "straight", "recalibrate"])
 async def test_a_deadline_that_is_not_finite_is_refused(
     fake_motion: FakeMotion, navigator: Navigator, call: str, deadline: float
 ) -> None:
@@ -428,6 +423,8 @@ async def test_a_deadline_that_is_not_finite_is_refused(
                 await navigator.go_to(target(1.25, 0.25), deadline)
             case "push_until_blocked":
                 await navigator.push_until_blocked(-0.1, deadline)
+            case "straight":
+                await navigator.straight(0.1, 0.1, deadline)
             case _:
                 await navigator.recalibrate(Border.X_MIN, 0.1, deadline)
     assert fake_motion.moves == []
@@ -672,8 +669,9 @@ async def test_a_blocked_move_is_a_motion_fault_even_if_the_avoidance_stopped_it
     fake_motion: FakeMotion,
     world: WorldModel,
     arena: Arena,
-    rules: FakeRules,
+    rules: Any,
     geometry: RobotGeometry,
+    navigation_settings: NavigationSettings,
     avoidance_settings: AvoidanceSettings,
 ) -> None:
     # The avoidance stops the first move, which ends BLOCKED all the same: the wheels hit
@@ -689,7 +687,7 @@ async def test_a_blocked_move_is_a_motion_fault_even_if_the_avoidance_stopped_it
         Side.BLUE,
         rules,
         geometry,
-        SETTINGS,
+        navigation_settings,
         avoidance,
         avoidance_settings,
     )
@@ -739,6 +737,19 @@ async def test_does_not_push_while_the_lidar_is_mute(
     await clock.advance(0.5)
 
     status = await run(clock, navigator.push_until_blocked(0.2, deadline=2.0), dt=2.0)
+
+    assert status is None
+    assert fake_motion.moves == []
+
+
+async def test_does_not_move_straight_while_the_lidar_is_mute(
+    clock: FakeClock, fake_motion: FakeMotion, fake_lidar: FakeLidar, navigator: Navigator
+) -> None:
+    # An action approaches through the navigator, never blind (ADR 0015)
+    fake_lidar.tracks_at = lambda _now: None
+    await clock.advance(0.5)
+
+    status = await run(clock, navigator.straight(0.1, 0.1, deadline=2.0), dt=2.0)
 
     assert status is None
     assert fake_motion.moves == []

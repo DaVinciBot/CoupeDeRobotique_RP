@@ -15,6 +15,7 @@ from dvb_brain.domain.geometry import Vec2
 from dvb_brain.domain.strategy_model import mirror_strategy, parse_strategy
 from dvb_brain.domain.symmetry import mirror_side
 from dvb_brain.domain.world import WorldLifetimes, WorldModel
+from dvb_brain.services.actions import ActionRegistry
 
 EDITIONS = Path(__file__).parents[1]
 NAMES = sorted(path.parent.name for path in EDITIONS.glob("*/__init__.py"))
@@ -50,6 +51,15 @@ def test_editions_are_found() -> None:
 @pytest.mark.parametrize("name", NAMES)
 def test_edition_loads_with_a_symmetric_table(name: str) -> None:
     assert load_edition(name).id == name  # load_edition also checks the symmetry
+
+
+def test_actions_register_next_to_those_of_the_core(edition: Edition) -> None:
+    # A type of the core registered again would raise ValueError (ADR 0017)
+    registry = ActionRegistry()
+
+    edition.register_actions(registry)
+
+    assert {"wait", "noop"} <= registry.types()
 
 
 def test_everything_is_on_the_table(edition: Edition) -> None:
