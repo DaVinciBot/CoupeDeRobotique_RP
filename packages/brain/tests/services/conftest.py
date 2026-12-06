@@ -9,7 +9,7 @@ import asyncio
 import math
 from collections.abc import AsyncIterator
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pytest
 import pytest_asyncio
@@ -106,6 +106,7 @@ def navigation_settings() -> NavigationSettings:
 @dataclass
 class FakeRules:
     forbidden: tuple[Polygon, ...] = ()
+    refused: dict[str, str] = field(default_factory=dict[str, str])  # rule, by action type
 
     def end_zones(self, side: Side) -> tuple[Zone, ...]:
         return ()
@@ -116,7 +117,7 @@ class FakeRules:
     def action_refusal(
         self, side: Side, action: Action, world: WorldSnapshot, t: float
     ) -> str | None:
-        return None
+        return self.refused.get(action.type)
 
 
 @pytest.fixture

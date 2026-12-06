@@ -86,6 +86,39 @@ Les séquences sont plausibles, en attendant la méca (TODO 14) : elles servent 
   - Une carrière vide, un Graal qui n'est plus à sa place, ou une pince déjà pleine donnent `SKIPPED`.
 - **Tests.** Les tests de l'édition lisent les bornes de recul dans `config/robot.json`, et `max_height` dans `config/match.json` pour la hauteur de transport. `FakeActuators` garde la liste de ses commandes (`commands`), comme `FakeMotion.moves`.
 
+### Exécuteur (`services/strategy_executor.py`)
+
+`StrategyExecutor(strategy, navigator, registry, rules, world, actuators, clock)` joue la stratégie par `run(match)`. Il publie `status()`, un `Watch[ExecutorStatus]` :
+
+- `current_step` : l'étape en cours, `None` avant et après ;
+- `progress` : le nombre d'étapes finies, jouées ou non ;
+- `score_estimate` : la somme des `score_delta` des actions `DONE`, pour l'affichage seulement ([ADR 0005](0005-scoring-and-strategy-format.md)).
+
+**Échéance d'une étape.** C'est `min(début + timeout_s, fin du match)`, ou la fin du match si l'étape n'a pas de `timeout_s`. Elle borne le trajet, l'attente et les actions (section 9.3). Il n'y a donc jamais d'attente sans borne ([ADR 0014](0014-motion-plan-navigator.md)).
+
+**Déroulé d'une étape.**
+
+1. **Trajet** (`go_to`).
+   - `TIMEOUT` et `BLOCKED_BY_OPPONENT` sont un timeout de l'étape (TODO 7.3).
+   - `NO_PATH` et `MOTION_FAULT` sautent l'étape : elle est impossible, et `on_timeout` ne s'applique pas ([architecture 8.4](../ARCHITECTURE%20RP%202027.md#84-évitement)).
+2. **Attente** de `not_before_s`. Si cette heure tombe après l'échéance, l'exécuteur attend l'échéance, puis c'est un timeout.
+3. **Actions**, dans l'ordre. Avant chacune, `MatchRules.action_refusal` ([ADR 0018](0018-rules-2027.md)) ; un refus est un `SKIPPED` qui porte la règle. L'action tourne sous `until(échéance)` : à l'échéance, elle est annulée, et c'est un timeout. Une action qui ne finit pas `DONE` termine l'étape sans appliquer `on_timeout` : l'étape est sautée.
+
+**Suite d'un timeout.**
+
+- `skip` passe à l'étape suivante.
+- `abort` termine `run`.
+- `goto:<id>` n'est pris qu'une fois par couple (étape, cible) ; ensuite il vaut `skip` (section 9.4).
+
+`run` s'arrête aussi quand le temps du match est écoulé.
+
+**Journal et erreurs.**
+
+- Chaque écart est journalisé avec sa raison, sous le logger `strategy.executor`, en `événement clé=valeur` : timeout, étape sautée, action refusée, échouée ou sautée. Le format définitif viendra avec la case 9.3.
+- Une exception d'une action traverse `run` : le `SafetyMonitor` en fera un `FAULT` (8.2).
+
+**Ce qui reste ouvert.** « Ajuster dans la tolérance quand l'élément est vu décalé » attend le calcul déporté (section 17) : aucune action ne lit encore la vue des éléments.
+
 ## Alternatives écartées
 
 - **Changements dans l'`ActionResult`**, appliqués à la fin de l'action : une action annulée ne rend rien, et ses changements seraient perdus. Par exemple, un Graal pris mais inconnu du monde serait emmené hors du château (RJ E.2.b).
