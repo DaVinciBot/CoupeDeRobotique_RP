@@ -31,12 +31,12 @@ from dvb_brain.services.navigator import Navigator, NavResult
 pytestmark = pytest.mark.asyncio
 
 SETTINGS = EndgameSettings(speed=0.5, accel=1.0, angular_speed=math.pi, tolerance=0.02, period=0.5)
-FIRST, SECOND = Pose(2.75, 1.0, math.pi), Pose(1.75, 1.0, math.pi)  # candidates, in this order
+FIRST, SECOND = Pose(2.7, 0.9, math.pi), Pose(1.8, 0.9, math.pi)  # candidates, in this order
 END_ZONE = Zone(
     id="end",
     kinds=frozenset({ZoneKind.END}),
     owner=Side.BLUE,
-    polygon=box(1.5, 0.5, 3.0, 1.5),
+    polygon=box(1.55, 0.45, 2.95, 1.35),
     height=0.0,
     tags=frozenset(),
     mirror_id="end",
