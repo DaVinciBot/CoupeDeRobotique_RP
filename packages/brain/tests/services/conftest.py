@@ -107,9 +107,10 @@ def navigation_settings() -> NavigationSettings:
 class FakeRules:
     forbidden: tuple[Polygon, ...] = ()
     refused: dict[str, str] = field(default_factory=dict[str, str])  # rule, by action type
+    ends: tuple[Zone, ...] = ()
 
     def end_zones(self, side: Side) -> tuple[Zone, ...]:
-        return ()
+        return self.ends
 
     def forbidden_zones(self, side: Side, world: WorldSnapshot) -> tuple[Polygon, ...]:
         return self.forbidden

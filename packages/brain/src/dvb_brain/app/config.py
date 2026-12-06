@@ -2,8 +2,9 @@
 
 The file is decoded at startup into SI dataclasses of the domain, which the services receive.
 For now it holds the geometry and the navigation (TODO 5.1, 5.3, ADR 0013, 0014), the avoidance
-and the MAX_ACCEL setting of the motor board it brakes at (TODO 6.1, ADR 0015) and the lifetimes
-of the world model (TODO 4); TODO 9.1 adds the rest.
+and the MAX_ACCEL setting of the motor board it brakes at (TODO 6.1, ADR 0015), the return of the
+end of the match (TODO 7.4, ADR 0019) and the lifetimes of the world model (TODO 4); TODO 9.1
+adds the rest.
 """
 
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ from typing import Annotated, Literal
 import msgspec
 
 from dvb_brain.domain.decoding import Id, NonNegative, Positive, decode_json, field_error
+from dvb_brain.domain.endgame import EndgameSettings
 from dvb_brain.domain.navmap import NavigationSettings
 from dvb_brain.domain.robot import RobotGeometry
 from dvb_brain.domain.safety_zone import AvoidanceSettings
@@ -24,6 +26,7 @@ class RobotConfig:
     geometry: RobotGeometry
     navigation: NavigationSettings
     avoidance: AvoidanceSettings
+    endgame: EndgameSettings
     world: WorldLifetimes
     # Fields whose value is not known yet, e.g. "geometry.radius_mm": TODO 9.1 refuses them in
     # the match profile.
@@ -50,6 +53,13 @@ def parse_robot_config(data: bytes) -> RobotConfig:
             reverse_max_speed=raw.navigation.reverse_max_speed_mps,
         ),
         avoidance=_avoidance(raw.navigation.avoidance, raw.control),
+        endgame=EndgameSettings(
+            speed=raw.endgame.speed_mps,
+            accel=raw.control.max_accel_mps2,  # one value, the board's (ADR 0010)
+            angular_speed=deg_to_rad(raw.endgame.angular_speed_dps),
+            tolerance=mm_to_m(raw.endgame.tolerance_mm),
+            period=raw.endgame.period_s,
+        ),
         world=WorldLifetimes(
             lidar_tracks=raw.world.lidar_tracks_ttl_s,
             remote=raw.world.remote_ttl_s,
@@ -125,6 +135,13 @@ class _ControlSection(msgspec.Struct, forbid_unknown_fields=True):
     max_accel_mps2: Positive  # MAX_ACCEL, also the deceleration of stop(SMOOTH) (ADR 0010)
 
 
+class _EndgameSection(msgspec.Struct, forbid_unknown_fields=True):
+    speed_mps: Positive
+    angular_speed_dps: Positive
+    tolerance_mm: Positive
+    period_s: Positive
+
+
 class _WorldSection(msgspec.Struct, forbid_unknown_fields=True):
     lidar_tracks_ttl_s: Positive
     remote_ttl_s: Positive
@@ -138,5 +155,6 @@ class _RobotFile(msgspec.Struct, forbid_unknown_fields=True):
     geometry: _GeometrySection
     navigation: _NavigationSection
     control: _ControlSection
+    endgame: _EndgameSection
     world: _WorldSection
     provisional: list[Id] = []

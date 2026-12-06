@@ -25,10 +25,11 @@ from dvb_brain.domain.geometry import Pose, Vec2
 from dvb_brain.domain.motion import MotionState, MotionStatus, MoveCommand, MoveKind, StopMode
 from dvb_brain.domain.motion_plan import Border
 from dvb_brain.domain.navmap import NavigationSettings
+from dvb_brain.domain.planner import Path
 from dvb_brain.domain.robot import RobotGeometry
 from dvb_brain.domain.safety_zone import AvoidanceSettings
 from dvb_brain.domain.strategy_model import Move, MoveMode, Tolerance
-from dvb_brain.domain.world import Construction, Track, WorldModel
+from dvb_brain.domain.world import Construction, Track, TrackSet, WorldModel
 from dvb_brain.ports.watch import Watch
 from dvb_brain.services.avoidance import Avoidance, AvoidanceStatus, ObstacleStop, StopCause
 from dvb_brain.services.navigator import Navigator, NavResult
@@ -292,6 +293,27 @@ async def test_a_go_to_after_a_cancelled_one_reads_the_pose_once_the_robot_is_st
 
     assert result is NavResult.ARRIVED
     assert len(fake_motion.moves) == 1  # already there once still: no second move
+
+
+# Path to a goal, for the estimate of the return (TODO 7.4)
+
+
+async def test_path_to_leaves_the_opponents_out(world: WorldModel, navigator: Navigator) -> None:
+    # An opponent moves: the return time is estimated on the map alone (ADR 0019)
+    opponent = Track(1, Vec2(0.75, 0.25), 0.1, Vec2(0.0, 0.0), confirmed=False)
+    world.update_tracks(TrackSet(0.0, (opponent,)))
+
+    path = navigator.path_to(Vec2(0.25, 0.25), Vec2(1.25, 0.25))
+
+    assert path == Path((Vec2(0.25, 0.25), Vec2(1.25, 0.25)))
+
+
+async def test_path_to_goes_round_the_forbidden_zones(navigator: Navigator, rules: Any) -> None:
+    rules.forbidden = (box(0.6, 0.0, 0.9, 0.5),)
+
+    path = navigator.path_to(Vec2(0.25, 0.25), Vec2(1.25, 0.25))
+
+    assert isinstance(path, Path) and len(path.points) > 2
 
 
 # Push and recalibration

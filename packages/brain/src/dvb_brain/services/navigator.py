@@ -124,6 +124,16 @@ class Navigator:
                 break
         return NavResult.ARRIVED
 
+    def path_to(self, start: Vec2, goal: Vec2) -> Path | NoPath:
+        """Return the path from start to goal on the map of now, the opponents left out.
+
+        For the estimate of the return time (TODO 7.4, ADR 0019): an opponent moves, the map and
+        the forbidden zones of the rules stay.
+        """
+        world = self._world.snapshot(self._clock.now())
+        self._planner = self._planner.updated(world)
+        return self._planner.plan(start, goal, (), self._rules.forbidden_zones(self._side, world))
+
     async def push_until_blocked(self, distance: float, deadline: float) -> MotionStatus | None:
         """Push in a straight line, backwards when distance < 0, until both wheels block.
 
