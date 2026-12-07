@@ -2,6 +2,7 @@
 
 The castle of a side is its courtyard and its ramparts, walls and towers (RJ E.2.b); the throne
 room is in the courtyard. A stone is in a zone when any part of its footprint is (RJ E.1.b).
+What the robot puts down goes approach + hold ahead of it (actions.py): the guards check there.
 """
 
 from dataclasses import replace
@@ -15,7 +16,7 @@ from dvb_brain.domain.strategy_model import Action
 from dvb_brain.domain.symmetry import mirror_side
 from dvb_brain.domain.world import WorldSnapshot
 
-from .actions import ActionType
+from .actions import ActionSettings, ActionType, put_down_pose
 from .table import STONE, grail_of, quarry_stacks, tagged
 
 _MAX_STORED = 3  # RJ E.1.b: stones stored in the courtyard of the castle
@@ -28,9 +29,13 @@ _RAISING = frozenset(
 class Rules:
     """Rules of the 2027 game (RJ v1.0)."""
 
-    def __init__(self, arena: Arena, scoring: Scoring) -> None:
+    def __init__(self, arena: Arena, scoring: Scoring, actions: ActionSettings) -> None:
         self._arena = arena
         self._attack = scoring.phase_starts[_ATTACK]
+        self._reach = actions.approach + actions.hold  # m, ahead of the robot: where it puts down
+        # A stone lying across bounds every put-down: a wall, a tower, a gate, the Grail
+        self._lying = next(e for e in arena.elements.values() if e.kind == STONE)
+        self._end = {side: _union(self.end_zones(side)) for side in Side}
         self._stones = frozenset(e.id for e in arena.elements.values() if e.kind == STONE)
         self._in_quarries = frozenset(quarry_stacks(arena))
         self._grail = {side: grail_of(arena, side) for side in Side}
@@ -73,7 +78,9 @@ class Rules:
             case ActionType.SHOOT_BALLS if t < self._attack:
                 return f"RJ E.4.b: no shot counts before the attack phase, at {self._attack} s"
             case type_name if type_name in _RAISING:
-                return self._raising_refusal(side, world)
+                return self._raising_refusal(side, world) or self._end_pose_refusal(
+                    side, action, world
+                )
             case _:
                 return None
 
@@ -98,9 +105,12 @@ class Rules:
     def _storage_refusal(self, side: Side, world: WorldSnapshot) -> str | None:
         # RJ E.1.b: up to 3 stones stored in our courtyard, counted with those the robot
         # carries. Out of the throne room, where they would take the end pose (RJ E.3).
-        robot = _robot(world)
-        end = _union(self.end_zones(side))
-        if robot is None or not self._courtyard[side].covers(robot) or end.covers(robot):
+        landing = self._landing(world)
+        if (
+            landing is None
+            or not self._in_storage(side, landing.centroid)
+            or landing.intersects(self._end[side])
+        ):
             return "RJ E.1.b: stones are stored in our courtyard, out of the throne room"
         stored = sum(1 for i in self._stones if self._stored(side, world, i))
         carried = len(world.carrying & self._stones)
@@ -111,10 +121,17 @@ class Rules:
     def _stored(self, side: Side, world: WorldSnapshot, stone_id: str) -> bool:
         """Stone put by us in our courtyard, out of the ramparts where it builds."""
         placed_at = world.element(stone_id).value.placed_at
-        if placed_at is None:
-            return False
-        point = Point(placed_at.x, placed_at.y)
+        return placed_at is not None and self._in_storage(side, Point(placed_at.x, placed_at.y))
+
+    def _in_storage(self, side: Side, point: Point) -> bool:
         return self._courtyard[side].covers(point) and not self._ramparts[side].covers(point)
+
+    def _landing(self, world: WorldSnapshot) -> BaseGeometry | None:
+        """Footprint of what the robot would put down now; None without its pose."""
+        if world.robot_pose is None:
+            return None
+        at = put_down_pose(world.robot_pose.value, self._reach)
+        return replace(self._lying, pose=at).footprint()
 
     def _raising_refusal(self, side: Side, world: WorldSnapshot) -> str | None:
         # RG F.3, RJ E.1.b, E.2.b: an element goes above 350 mm only in a construction zone or
@@ -123,6 +140,16 @@ class Rules:
         robot = _robot(world)
         if robot is None or not self._raise_area[side].covers(robot):
             return "RG F.3, RJ E.1.b: above 350 mm only in a construction zone or the castle"
+        return None
+
+    def _end_pose_refusal(self, side: Side, action: Action, world: WorldSnapshot) -> str | None:
+        # RJ E.3.c: put down in the throne room, an element takes the end pose, and the robot
+        # no longer ends entirely in the zone. Taking our Grail puts nothing down.
+        if action.type == ActionType.RAISE_GRAIL and self._grail[side] not in world.carrying:
+            return None
+        landing = self._landing(world)
+        if landing is None or landing.intersects(self._end[side]):
+            return "RJ E.3.c: nothing is put down in the throne room, which keeps the end pose"
         return None
 
 

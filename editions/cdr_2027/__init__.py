@@ -27,7 +27,7 @@ class _Edition:
     actions: ActionSettings
 
     def rules(self) -> MatchRules:
-        return Rules(self.arena, self.scoring)
+        return Rules(self.arena, self.scoring, self.actions)
 
     def register_actions(self, registry: ActionRegistry) -> None:
         register(registry, self.arena, self.actions)
