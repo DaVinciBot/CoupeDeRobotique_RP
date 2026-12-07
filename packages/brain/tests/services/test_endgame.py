@@ -55,12 +55,15 @@ class FakeStrategy:
     ends_at: float = 1000.0
     error: Exception | None = None
     cancelled_at: float | None = None
+    error_when_cancelled: Exception | None = None
 
     async def play(self) -> None:
         try:
             await self.clock.sleep_until(self.ends_at)
         except asyncio.CancelledError:
             self.cancelled_at = self.clock.now()
+            if self.error_when_cancelled is not None:
+                raise self.error_when_cancelled from None
             raise
         if self.error is not None:
             raise self.error
@@ -176,6 +179,21 @@ async def test_an_exception_of_the_strategy_goes_through(
     await clock.advance(2.0)
 
     with pytest.raises(RuntimeError, match="bug in the strategy"):
+        task.result()
+    assert fake_motion.moves == []
+
+
+async def test_an_exception_of_the_strategy_while_cancelled_goes_through(
+    clock: FakeClock, endgame: Endgame, fake_motion: FakeMotion
+) -> None:
+    # E.g. a dead link when the cancelled move stops: no return either (TODO 8.2)
+    strategy = FakeStrategy(clock, error_when_cancelled=RuntimeError("dead link"))
+    task = asyncio.create_task(endgame.run(strategy.play(), match_of(10.0)))
+
+    await clock.advance(10.0)
+
+    assert strategy.cancelled_at is not None
+    with pytest.raises(RuntimeError, match="dead link"):
         task.result()
     assert fake_motion.moves == []
 

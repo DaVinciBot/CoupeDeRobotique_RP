@@ -81,6 +81,8 @@ class Endgame:
         finally:
             play.cancel()
             await asyncio.wait((play,))
+        if not play.cancelled() and (error := play.exception()) is not None:
+            raise error  # raised by the strategy while it was cancelled: no return either
         self._status.set(EndgameStatus(estimate, returning=True))
         end = match.t0 + match.duration
         result = await self._go_back(end)

@@ -48,7 +48,7 @@ C'est le chemin sur la carte du moment, avec les zones interdites des règles, *
 - aucune pose n'a de chemin : on ne peut pas donner plus de temps à la stratégie ;
 - la stratégie se termine (fin, ou `abort`).
 
-Une exception de la stratégie traverse `run`, sans retour : le `SafetyMonitor` en fait un `FAULT` (8.2).
+Une exception de la stratégie traverse `run`, sans retour, même levée pendant son annulation (une liaison morte à l'arrêt de son mouvement, par exemple) : le `SafetyMonitor` en fait un `FAULT` (8.2).
 
 **3. Retour.**
 
