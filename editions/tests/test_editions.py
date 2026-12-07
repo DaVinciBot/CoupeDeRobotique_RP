@@ -12,9 +12,10 @@ from dvb_brain.app.edition import Edition, load_edition
 from dvb_brain.app.files import load_file
 from dvb_brain.domain.arena import Arena, ElementSpec, Side, ZoneKind
 from dvb_brain.domain.geometry import Vec2
-from dvb_brain.domain.strategy_model import mirror_strategy, parse_strategy
+from dvb_brain.domain.strategy_model import Action, mirror_strategy, parse_strategy
 from dvb_brain.domain.symmetry import mirror_side
 from dvb_brain.domain.world import WorldLifetimes, WorldModel
+from dvb_brain.services.actions import ActionRegistry
 
 EDITIONS = Path(__file__).parents[1]
 NAMES = sorted(path.parent.name for path in EDITIONS.glob("*/__init__.py"))
@@ -50,6 +51,26 @@ def test_editions_are_found() -> None:
 @pytest.mark.parametrize("name", NAMES)
 def test_edition_loads_with_a_symmetric_table(name: str) -> None:
     assert load_edition(name).id == name  # load_edition also checks the symmetry
+
+
+def test_actions_register_next_to_those_of_the_core(edition: Edition) -> None:
+    # A type of the core registered again would raise ValueError (ADR 0017)
+    registry = ActionRegistry()
+
+    edition.register_actions(registry)
+
+    assert {"wait", "noop"} <= registry.types()
+
+
+@pytest.mark.parametrize("type_name", ["wait", "noop"])
+def test_the_generic_actions_are_always_allowed(
+    edition: Edition, side: Side, type_name: str
+) -> None:
+    lifetimes = WorldLifetimes(lidar_tracks=0.3, remote=0.3, element_seen=2.0, odometry_history=2.0)
+    world = WorldModel(edition.arena.elements, lifetimes, now=0.0).snapshot(0.0)
+    action = Action(type_name, 1.0, actuator_id=None, element_id=None, score_delta=0)
+
+    assert edition.rules().action_refusal(side, action, world, 0.0) is None
 
 
 def test_everything_is_on_the_table(edition: Edition) -> None:

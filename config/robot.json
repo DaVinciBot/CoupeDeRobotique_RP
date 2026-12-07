@@ -26,6 +26,12 @@
   "control": {
     "max_accel_mps2": 1.0
   },
+  "endgame": {
+    "speed_mps": 0.5,
+    "angular_speed_dps": 180,
+    "tolerance_mm": 20,
+    "period_s": 0.5
+  },
   "world": {
     "lidar_tracks_ttl_s": 0.3,
     "remote_ttl_s": 0.3,
@@ -45,6 +51,10 @@
     "navigation.avoidance.reduced_speed_mps",
     "navigation.avoidance.lookahead_mm",
     "navigation.avoidance.slowdown_speed_mps",
-    "navigation.avoidance.mask_margin_mm"
+    "navigation.avoidance.mask_margin_mm",
+    "endgame.speed_mps",
+    "endgame.angular_speed_dps",
+    "endgame.tolerance_mm",
+    "endgame.period_s"
   ]
 }

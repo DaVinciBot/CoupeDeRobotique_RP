@@ -112,6 +112,18 @@ async def test_different_actuators_move_at_the_same_time() -> None:
     assert lift.result() is ActuatorResult.DONE
 
 
+async def test_commands_are_kept_in_the_order_they_were_given() -> None:
+    clock = FakeClock()
+    actuators = make(clock, failure_rate=1.0)
+
+    lift = asyncio.create_task(actuators.command("lift", "level_2", timeout=2.0))
+    gripper = asyncio.create_task(actuators.command("gripper", "closed", timeout=2.0))
+    await clock.advance(1.0)
+
+    assert lift.result() is gripper.result() is ActuatorResult.BLOCKED
+    assert actuators.commands == [("lift", "level_2"), ("gripper", "closed")]
+
+
 async def test_a_cancelled_command_still_reaches_its_position() -> None:
     clock = FakeClock()
     actuators = make(clock)

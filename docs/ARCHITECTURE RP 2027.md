@@ -567,7 +567,7 @@ La stratégie dit **quoi faire et dans quel ordre**, sans condition ni brancheme
 - **sauter** une étape devenue impossible (élément déjà pris, zone occupée) ;
 - **ajuster** une position dans sa tolérance si l'élément est vu légèrement décalé.
 
-**Fin de match automatique** : dès que le temps restant atteint le temps de retour estimé (longueur du chemin ÷ vitesse) + `end_reserve_s`, le code arrête l'étape en cours, lâche tout, puis va dans la zone d'arrivée de l'édition (salle du trône). Il vise une position où le robot est **entièrement** dans la zone, actionneurs rentrés (10 pts au lieu de 5, RJ E.3).
+**Fin de match automatique** : dès que le temps restant atteint le temps de retour estimé (longueur du chemin ÷ vitesse) + `end_reserve_s`, le code arrête l'étape en cours et va dans la zone d'arrivée de l'édition (salle du trône). Il vise une position où le robot est **entièrement** dans la zone (10 pts au lieu de 5, RJ E.3). Une fois arrivé, il lâche tout et rentre ses actionneurs : rien ne tombe sur le trajet, et un Graal porté garde le robot dans le château jusqu'au bout ([ADR 0019](adr/0019-endgame.md)).
 
 **Interdits du règlement**, définis par le module d'édition et non contournables par une stratégie :
 

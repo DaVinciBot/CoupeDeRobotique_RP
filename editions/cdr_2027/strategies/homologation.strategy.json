@@ -14,7 +14,7 @@
     },
     {
       "id": "quarry", "label": "Carrière quarry_front_4",
-      "move": { "x_mm": 2250, "y_mm": 300, "theta_deg": -90, "speed_mps": 0.3 },
+      "move": { "x_mm": 2250, "y_mm": 365, "theta_deg": -90, "speed_mps": 0.3 },
       "actions": [
         { "type": "pick_stones", "element_id": "stone_front_4_1", "duration_s": 3, "score_delta": 0 }
       ],
@@ -22,7 +22,7 @@
     },
     {
       "id": "tower", "label": "Tour blue_tower_front_outer",
-      "move": { "x_mm": 2500, "y_mm": 650, "theta_deg": -90, "speed_mps": 0.3 },
+      "move": { "x_mm": 2500, "y_mm": 710, "theta_deg": -90, "speed_mps": 0.3 },
       "actions": [
         { "type": "build_tower", "element_id": "stone_front_4_1", "duration_s": 3, "score_delta": 6 }
       ],

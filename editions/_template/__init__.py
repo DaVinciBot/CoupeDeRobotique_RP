@@ -11,6 +11,7 @@ from dvb_brain.app.files import load_file
 from dvb_brain.domain.arena import Arena, parse_arena
 from dvb_brain.domain.match_rules import MatchRules
 from dvb_brain.domain.scoring import Scoring, parse_scoring
+from dvb_brain.services.actions import ActionRegistry
 
 from .rules import Rules
 
@@ -25,6 +26,9 @@ class _Edition:
 
     def rules(self) -> MatchRules:
         return Rules(self.arena)
+
+    def register_actions(self, registry: ActionRegistry) -> None:
+        pass  # the template has no game action of its own
 
 
 def load() -> Edition:

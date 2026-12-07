@@ -142,7 +142,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 2.7 Interface `Edition`
 
 - [x] `Protocol` `Edition` (section 0) dans `app/edition.py` : `id`, `arena`, `scoring`, `rules` (ADR 0006). `register_actions` arrive avec le registre (7.1), `sim_elements` avec la simulation (11.1).
-- [x] `MatchRules` générique dans `domain/match_rules.py` : `end_zones(side)` et `forbidden_zones(side, world)` (ADR 0014) ; `is_action_allowed` arrive avec la case 7.2.
+- [x] `MatchRules` générique dans `domain/match_rules.py` : `end_zones(side)` et `forbidden_zones(side, world)` (ADR 0014) ; `action_refusal` est arrivé avec la case 7.2 (ADR 0018).
 - [x] Chargement par nom via `importlib` : `load_edition("cdr_2027")` appelle le `load()` du module et vérifie son `id`. `editions` est installé par le projet racine du workspace. Le nom sera lu dans la config en 9.1.
 
 ### 2.8 Machine à états du match — `domain/match_fsm.py`
@@ -286,39 +286,43 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 ### 7.1 Registre d'actions
 
-- [ ] `ActionRegistry` (socle) : `register(type_name, handler)`, `get(type_name)`.
-- [ ] Handler : `async (ctx: ActionContext, action: Action) -> ActionResult` ; contexte = actionneurs, monde, navigator, horloge.
-- [ ] `ActionResult` : `DONE`, `FAILED(reason)`, `SKIPPED(reason)`, plus les mises à jour du monde.
-- [ ] Actions génériques `wait` et `noop` dans le socle.
-- [ ] `Edition.register_actions(registry)` (ADR 0006) ; le test des stratégies 2027 lit les types d'action dans le registre.
-- [ ] Actions 2027 dans `editions/cdr_2027/actions.py` : `pick_stones`, `build_wall`, `build_tower`, `build_gate`, `raise_grail`, `shoot_balls`, d'abord avec des séquences plausibles, puis les séquences réelles quand les mécanismes sont figés.
-- [ ] Une action qui commande le `MotionPort` sans passer par le `Navigator` (approche finale, poussée) attend `lidar_alive` avant chaque mouvement et choisit elle-même une vitesse basse : les paliers de l'évitement ne valent que pour un `GOTO` (ADR 0015).
+- [x] `ActionRegistry` (socle) : `register(type_name, handler)`, `get(type_name)`, `types()` (ADR 0017).
+- [x] Handler : `async (ctx: ActionContext, action: Action) -> ActionResult` ; contexte = actionneurs, navigator, horloge, côté, échéance de l'étape, lecture du monde (`snapshot`) et déclaration des changements (`report`).
+- [x] `ActionResult` : `DONE`, `FAILED(reason)`, `SKIPPED(reason)`. Les mises à jour du monde sont déclarées par `ctx.report` au fil de l'action, et appliquées aussitôt : une action annulée a déjà déclaré ce qu'elle a fait (ADR 0017).
+- [x] Actions génériques `wait` et `noop` dans le socle.
+- [x] `Edition.register_actions(registry)` (ADR 0006) ; le test des stratégies 2027 lit les types d'action dans le registre.
+- [x] Actions 2027 dans `editions/cdr_2027/actions.py` avec des séquences plausibles : `pick_stones`, `build_wall`, `build_tower`, `build_gate`, `store_stones`, `raise_grail`, `shoot_balls`. Valeurs provisoires dans `editions/cdr_2027/actions.json` (ADR 0017).
+- [ ] Séquences réelles des actions 2027, quand les mécanismes sont figés (attend 14).
+- [x] Aucune action ne commande le `MotionPort` : approche et recul passent par `Navigator.straight`, qui attend `lidar_alive` ; l'action choisit elle-même une vitesse basse, car les paliers de l'évitement ne valent que pour un `GOTO` (ADR 0015, ADR 0017).
 
 ### 7.2 Garde-fous du règlement — `editions/cdr_2027/rules.py`
 
-- [ ] `MatchRules.is_action_allowed(action, world, t)` dans le socle, à côté de `forbidden_zones(side, world)`, dont les éditions écrivent ici les règles (ADR 0006, ADR 0014).
-- [ ] Vol de pierres refusé tant qu'une carrière n'est pas vide, et jamais en détruisant le château adverse (RJ E.1).
-- [ ] Au plus 3 pierres stockées dans notre cour (RJ E.1).
-- [ ] Graal porté → interdit de sortir de la cour et des remparts ; Graal adverse jamais déplacé (RJ E.2.b).
-- [ ] Tirs de boulets refusés avant 85 s (RJ E.4).
-- [ ] Élément porté au-dessus de 350 mm seulement en zone de construction et dans le château ; actionneur jamais au-dessus de 350 mm (RG F.3, RJ E.2.b).
-- [ ] Un test par règle avec un `WorldSnapshot` construit à la main.
+- [x] `MatchRules.action_refusal(side, action, world, t) -> str | None` dans le socle, à côté de `forbidden_zones(side, world)` : la règle qui refuse l'action, ou `None`. Remplace `is_action_allowed(action, world, t)` (ADR 0006, ADR 0014, ADR 0018).
+- [x] Vol de pierres refusé tant qu'une carrière n'est pas vide, et jamais en détruisant le château adverse (RJ E.1).
+- [x] Au plus 3 pierres stockées dans notre cour (RJ E.1).
+- [x] Graal porté → interdit de sortir de la cour et des remparts ; Graal adverse jamais déplacé (RJ E.2.b). Un Graal par côté dans `arena.json` (ADR 0018).
+- [x] Tirs de boulets refusés avant 85 s (RJ E.4).
+- [x] Élément porté au-dessus de 350 mm seulement en zone de construction et dans le château (RG F.3, RJ E.2.b). La hauteur des actionneurs relève de la config des positions (9.1, ADR 0011).
+- [x] Un test par règle avec un `WorldSnapshot` construit à la main.
 
 ### 7.3 `StrategyExecutor` — `services/strategy_executor.py`
 
-- [ ] Boucle : `go_to(move)` → attente `not_before_s` → actions dans l'ordre → étape suivante (9.3).
-- [ ] `timeout_s` couvre déplacement, attente et actions ; `on_timeout` : `skip`, `abort`, `goto:<id>` (une fois par saut).
-- [ ] Écarts autorisés sans changer l'ordre : contourner, attendre, sauter une étape impossible, ajuster dans la tolérance ; chaque écart loggé avec sa raison.
-- [ ] `BLOCKED_BY_OPPONENT` traité comme un timeout de l'étape.
-- [ ] Exposition de `current_step`, `progress`, `score_estimate`.
+- [x] Boucle : `go_to(move)` → attente `not_before_s` → actions dans l'ordre → étape suivante (9.3).
+- [x] `timeout_s` couvre déplacement, attente et actions ; `on_timeout` : `skip`, `abort`, `goto:<id>` (une fois par saut).
+- [x] Écarts autorisés sans changer l'ordre : contourner, attendre, sauter une étape impossible (`NO_PATH`, action refusée ou pas `DONE`) ; chaque écart loggé avec sa raison (ADR 0017).
+- [ ] Ajuster une position dans sa tolérance quand l'élément est vu décalé (attend 17).
+- [x] `BLOCKED_BY_OPPONENT` traité comme un timeout de l'étape.
+- [x] Test : la stratégie `homologation` se joue de bout en bout sur le faux matériel, sous la fin de match : 4 étapes sans écart, une tour, fin arrêtée dans la salle du trône (jalon B, avant 8.1 et 9.2).
+- [x] Exposition de `current_step`, `progress`, `score_estimate`.
 
 ### 7.4 Fin de match — `services/endgame.py`
 
-- [ ] Calcul continu du temps de retour (planificateur) + `end_reserve_s`.
-- [ ] Temps restant atteint → annulation de l'étape, `release_all(final=False)`, actionneurs rentrés, retour en salle du trône (RJ E.3).
-- [ ] Pose de fin avec l'empreinte entièrement dans la zone (10 pts au lieu de 5, RJ E.3.c), autre pose candidate si la première est occupée.
-- [ ] Plus rien tenu par un actionneur à la fin (RJ E.2.b) ; Graal au niveau 4 libre de tout actionneur.
-- [ ] Test : stratégie trop longue → fin dans la zone avant 100 s sur 20 graines.
+- [x] Calcul continu du temps de retour (planificateur, `Navigator.path_to`, sans les adversaires) + `end_reserve_s` + une période d'estimation (ADR 0019).
+- [x] Temps restant atteint → annulation de l'étape, retour en salle du trône (RJ E.3), puis, une fois arrivé, `release_all(final=False)` et actionneurs rentrés. Le lâcher se fait à l'arrivée et non avant de partir : les pierres ne tombent pas sur le trajet, et le Graal porté garde le robot dans le château (ADR 0019).
+- [x] Pose de fin avec l'empreinte entièrement dans la zone (10 pts au lieu de 5, RJ E.3.c), autre pose candidate si la première est occupée.
+- [x] Plus rien tenu par un actionneur à la fin (RJ E.1.b, E.2.b).
+- [ ] Graal au niveau 4, sur le toit du robot, libre de tout actionneur : séquence à définir avec la méca (attend 14).
+- [x] Test : stratégie trop longue → fin dans la zone avant 100 s sur 20 graines.
 
 ---
 
@@ -331,7 +335,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] `CALIBRATING` : recalage contre deux bordures puis `RESET_POSE`, objectif < 30 s (préparation de 3 min, RG H.1) ; robot entièrement dans la salle du trône ensuite (RJ D.3.b). Un nouveau `CALIBRATE` recommence un recalage raté (ADR 0007).
 - [ ] Recalage par `Navigator.recalibrate` (ADR 0014) : d'abord un `RESET_POSE` à la pose de départ approchée, `ROTATE_TO` visant un cap absolu ; à trancher, vérifier que la pose au contact est proche de la bordure visée avant de la garder, un contact contre autre chose (rien n'est vu derrière) faussant la pose.
 - [ ] `ARMED` : tirette en place exigée, seul le front « retirée » compte (anti-rebond dans l'adaptateur, 15.3).
-- [ ] `RUNNING` : `MatchClock` créée au front (ADR 0010), envoi du départ au calcul déporté (× 3), lancement de l'exécuteur et de la fin de match.
+- [ ] `RUNNING` : `MatchClock` créée au front (ADR 0010), envoi du départ au calcul déporté (× 3), lancement de l'exécuteur et de la fin de match : `Endgame.run(executor.run(match), match)`, `END_BUDGET` quand `returning` passe à vrai (ADR 0019). `end_reserve_s` doit couvrir `hard_stop_margin_s` : la fin de match vise la fin du match, le minuteur coupe un peu avant.
 - [ ] Minuteur de fin indépendant de la stratégie : à 100 s moins `hard_stop_margin_s`, `stop(URGENT)`, `release_all(final=True)`, plus aucune commande (RG H.3 ; −50 pts si le robot bouge encore, RG H.4).
 
 ### 8.2 `SafetyMonitor` — `services/safety.py`
@@ -359,7 +363,8 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Validations croisées : profil `match` ⇒ tout réel sauf le calcul déporté, évitement actif.
 - [ ] Hauteur de chaque position nommée d'actionneur, déclarée dans la config (l'angle d'un servo ne la donne pas) : au-dessus de la hauteur max de `config/match.json` (RG F.3), la config est refusée ; une hauteur inconnue est marquée et refusée en profil `match` (ADR 0011).
 - [ ] Erreur lisible qui nomme le champ (`navigation.avoidance.wait_s: expected >= 0, got -1`).
-- [ ] Valeurs encore inconnues marquées explicitement, refusées en profil `match` : la liste `provisional` de `config/robot.json` (ADR 0013).
+- [ ] Valeurs encore inconnues marquées explicitement, refusées en profil `match` : la liste `provisional` de `config/robot.json` (ADR 0013), et celle de `editions/cdr_2027/actions.json` (ADR 0017), que l'interface `Edition` devra exposer (ADR 0006).
+- [ ] Positions rentrées des actionneurs, que la fin de match commande une fois arrivée (ADR 0019) : aucune ne reprend ce qui vient d'être lâché (pince ouverte, RJ E.1.b, E.2.b). La section `endgame` est déjà là (7.4).
 - [ ] Vitesse max du robot dans la config : au chargement, vérifier que la zone d'anticipation dépasse la zone d'arrêt à cette vitesse, sinon le robot s'arrête sans avoir ralenti. Avec les valeurs provisoires et r = 212 mm, l'écart s'annule vers 0,63 m/s (ADR 0015).
 
 ### 9.2 Composition — `app/main.py`
@@ -368,7 +373,9 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] `run_brain(ports, cfg)` avec `asyncio.TaskGroup`.
 - [ ] Tâche qui remplit le `WorldModel` depuis les ports : statuts de `MotionPort.status()` datés sur la `Clock` du brain, pistes du lidar, observations du calcul déporté (ADR 0012).
 - [ ] `Avoidance.run()` lancée dans le `TaskGroup` avec la tâche qui copie les pistes dans le `WorldModel`, et `avoidance.status()` passé au `Navigator` (ADR 0015).
-- [ ] Édition chargée au lancement par `load_edition(cfg.edition)`, ses actions enregistrées ; les services reçoivent ses morceaux, jamais l'`Edition` (ADR 0006).
+- [ ] Édition chargée au lancement par `load_edition(cfg.edition)`, ses actions enregistrées : `ActionRegistry()`, `edition.register_actions(registry)`, `check_strategy(..., action_types=registry.types())` ; les services reçoivent ses morceaux, jamais l'`Edition` (ADR 0006, ADR 0017).
+- [ ] Noms d'actionneurs et de positions des actions de l'édition (`gripper`, `lift`, `launcher`…) vérifiés dans la config au lancement ; l'interface `Edition` devra les exposer (ADR 0006, ADR 0017).
+- [ ] `StrategyExecutor` et `Endgame` composés : section `endgame`, positions rentrées, `end_reserve_s` de la stratégie, refusé au lancement s'il est sous `hard_stop_margin_s` (ADR 0017, ADR 0019).
 - [ ] Commande `dvb-brain --config --profile --strategy --side`.
 - [ ] Tirette virtuelle en profil `test` uniquement (4.5).
 
@@ -701,8 +708,11 @@ Chaque point bloque les cases indiquées.
 | Seuils de marche arrière : longueur max (300 mm), gain de rotation min (45°) et vitesse max (0,2 m/s), provisoires dans `config/robot.json` (ADR 0014), à régler sur table | 5.3, 21.1 |
 | Tolérances des étapes de stratégie au moins égales à `POSITION_TOLERANCE` et `ANGLE_TOLERANCE` de la Teensy : la Teensy rend `ARRIVED` dans ses propres tolérances, et la correction du `Navigator` échouerait toujours (ADR 0014) | 5.4, 12.1, 21.1 |
 | Position, orientation et hauteur du lidar sur le robot ; ce qu'il voit des éléments en place et de nos constructions, dont dépendent le masquage et le mode réduit de l'évitement (ADR 0015) | 6.1, 9.1, 16.2 |
-| Séquences des mécanismes (prise de pierres, construction, Graal, lanceur) | 7.1, 14 |
-| Poses d'approche de la stratégie `homologation` (carrière `quarry_front_4`, tour `blue_tower_front_outer`), selon l'empreinte du robot et les mécanismes ; sens de `element_id` pour `pick_stones` (une pierre ou toute la carrière). La pose de l'étape `quarry`, (2250, 300), est dans les pierres gonflées : le planificateur la refuse (ADR 0013) | 7.1, 21.2 |
+| Séquences des mécanismes (prise de pierres, construction, Graal, lanceur) ; noms d'actionneurs et de positions des actions 2027 (`gripper` `open`/`closed`, `lift` `low`/`carry`/`high`, `launcher` `armed`/`fire`) et valeurs provisoires de `editions/cdr_2027/actions.json` : approche et sa vitesse (230 mm, pour atteindre un élément depuis une pose hors de l'obstacle gonflé), distance de l'élément tenu (80 mm, dans le rayon du robot, qui compte ce qu'il porte : choix provisoire d'une pince qui tient les éléments dans l'empreinte, à revoir avec la méca ; à la carrière contre la bordure, l'avant du robot ne doit alors pas dépasser 135 mm devant son centre, `hold` + une demi-pierre), délai des actionneurs, levée de transport, nombre de tirs (ADR 0017) | 7.1, 9.1, 14 |
+| Poses d'approche de la stratégie `homologation`, provisoires : (2250, 365) face à la carrière `quarry_front_4`, (2500, 710) face à la tour `blue_tower_front_outer`, recalculées pour `approach` + `hold` = 310 mm, hors des pierres gonflées. À revoir avec l'empreinte du robot et les mécanismes | 7.1, 21.2 |
+| Graal : taille (cube de 80 mm provisoire ; plus de 60 mm, RJ E.2.b, et moins de 86 mm pour que la pose de fin reste libre), place (coin de la salle du trône contre la bordure du fond), et ordre recalage puis Graal, car le recalage arrière toucherait le Graal (ADR 0018) | 2.4, 7.2, 8.1 |
+| Lecture du règlement 2027 par les garde-fous (ADR 0018) : « sans détruire uniquement le château adverse » (RJ E.1.b) lu comme « jamais une pierre de rempart adverse » ; pierre stockée = pierre posée par nous dans la cour, centre hors des remparts ; hauteur au-dessus de 350 mm contrôlée au centre du robot. À faire confirmer (FAQ) et valider avec la méca | 7.2 |
+| Fin de match (ADR 0019) : réglages provisoires de la section `endgame` de `config/robot.json` (0,5 m/s, 180 °/s, tolérance 20 mm, période 0,5 s), positions rentrées des actionneurs, qui ne reprennent rien de ce qui vient d'être lâché, pose de fin avec l'empreinte réelle du robot, qui n'est pas un disque. Règlement : les pierres portées, lâchées à l'arrivée dans la salle du trône, sont dans la cour ; comptent-elles parmi les 3 pierres stockées (RJ E.1.b) ? À faire confirmer (FAQ) | 7.4, 9.1, 21.1 |
 | GPIO, pull-up et niveau logique de la tirette | 15.3 |
 | Câblage du BAU conforme à R1, R2 et R8 du document d'asservissement | 13.3, 8.2 |
 | Variante ROS 2 et pilote du TiM561, résolution angulaire réelle | 11.3, 16.1 |
