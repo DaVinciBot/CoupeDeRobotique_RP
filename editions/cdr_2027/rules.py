@@ -21,6 +21,10 @@ from .table import STONE, grail_of, quarry_stacks, tagged
 
 _MAX_STORED = 3  # RJ E.1.b: stones stored in the courtyard of the castle
 _ATTACK = "attack"  # phase of scoring.json (RJ E.4.b)
+# m, kept between the throne room and what the robot puts down. The planner bevels the corners
+# of the grown obstacles, which reach about 8 % further than the clearance (ADR 0013): a stone
+# a millimetre off the room may still take the end pose
+_END_CLEARANCE = 0.02
 _RAISING = frozenset(
     {ActionType.BUILD_WALL, ActionType.BUILD_TOWER, ActionType.BUILD_GATE, ActionType.RAISE_GRAIL}
 )
@@ -109,7 +113,7 @@ class Rules:
         if (
             landing is None
             or not self._in_storage(side, landing.centroid)
-            or landing.intersects(self._end[side])
+            or self._near_end(side, landing)
         ):
             return "RJ E.1.b: stones are stored in our courtyard, out of the throne room"
         stored = sum(1 for i in self._stones if self._stored(side, world, i))
@@ -125,6 +129,9 @@ class Rules:
 
     def _in_storage(self, side: Side, point: Point) -> bool:
         return self._courtyard[side].covers(point) and not self._ramparts[side].covers(point)
+
+    def _near_end(self, side: Side, landing: BaseGeometry) -> bool:
+        return landing.distance(self._end[side]) < _END_CLEARANCE
 
     def _landing(self, world: WorldSnapshot) -> BaseGeometry | None:
         """Footprint of what the robot would put down now; None without its pose."""
@@ -148,7 +155,7 @@ class Rules:
         if action.type == ActionType.RAISE_GRAIL and self._grail[side] not in world.carrying:
             return None
         landing = self._landing(world)
-        if landing is None or landing.intersects(self._end[side]):
+        if landing is None or self._near_end(side, landing):
             return "RJ E.3.c: nothing is put down in the throne room, which keeps the end pose"
         return None
 

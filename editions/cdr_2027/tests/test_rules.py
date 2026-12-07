@@ -272,6 +272,22 @@ def test_stones_are_not_stored_where_they_reach_the_throne_room(
     assert refusal is not None and "RJ E.1.b" in refusal
 
 
+@pytest.mark.parametrize("type_name", [ActionType.STORE_STONES, ActionType.BUILD_WALL])
+def test_nothing_is_put_down_a_hair_off_the_throne_room(
+    edition: Edition, rules: MatchRules, type_name: str
+) -> None:
+    # The planner bevels the corners of the grown obstacles (ADR 0013): this stone, out of the
+    # room by less than a millimetre, takes the end pose all the same
+    snapshot = world(
+        edition,
+        robot=(2398, 1172),
+        elements=stored(edition, 0, 1),
+        heading=math.radians(-112),
+    )
+
+    assert rules.action_refusal(Side.BLUE, action(type_name), snapshot, 10.0)
+
+
 # Shots (RJ E.4.b)
 
 
