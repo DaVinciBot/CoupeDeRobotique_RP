@@ -280,7 +280,7 @@ def test_nothing_is_put_down_a_hair_off_the_throne_room(
     # room by less than a millimetre, takes the end pose all the same
     snapshot = world(
         edition,
-        robot=(2398, 1172),
+        robot=facing((2330.6, 1005.1), math.radians(-112)),
         elements=stored(edition, 0, 1),
         heading=math.radians(-112),
     )

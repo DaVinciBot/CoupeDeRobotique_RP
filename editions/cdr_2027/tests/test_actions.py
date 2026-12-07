@@ -396,6 +396,17 @@ def test_a_held_element_stays_within_the_radius_of_the_robot(
     assert max(math.hypot(x, y) for x, y in footprint.exterior.coords) <= robot.geometry.radius
 
 
+@pytest.mark.parametrize("element_id", [QUARRY_STONE, "blue_grail"])
+def test_the_approach_reaches_an_element_from_out_of_its_grown_obstacle(
+    edition: Edition, robot: RobotConfig, element_id: str
+) -> None:
+    # A step goes to a pose out of the grown obstacle, facing the long side of the element;
+    # the action ends with the approach (ADR 0013)
+    size = edition.arena.elements[element_id].size
+    clearance = robot.geometry.radius + robot.navigation.margin
+    assert SETTINGS.approach + SETTINGS.hold >= clearance + min(size.length, size.width) / 2
+
+
 def test_the_carried_stones_stay_under_the_height_limit(edition: Edition) -> None:
     # RG F.3 counts the manipulated elements: a quarry of 3 stones, out of the castle
     max_height = load_file(MATCH_CONFIG, parse_match_constants).max_height

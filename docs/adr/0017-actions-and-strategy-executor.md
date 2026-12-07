@@ -71,6 +71,7 @@ Les séquences sont plausibles, en attendant la méca (TODO 14) : elles servent 
   - Les valeurs sont dans `editions/cdr_2027/actions.json`, toutes dans sa liste `provisional` : approche et sa vitesse, distance entre le centre du robot et l'élément tenu, délai des actionneurs, hauteur de transport, nombre de tirs.
 - **Séquences.**
   - Une action part de la pose de son étape. Elle s'approche en ligne droite, commande les actionneurs, puis recule de la même distance.
+  - La pose de l'étape est hors de l'obstacle gonflé ([ADR 0013](0013-navmap-planner.md)) : `approach` + `hold` atteint au moins la marge du planificateur (rayon + `navigation.margin`) plus la demi-largeur de l'élément. Un test le vérifie avec `config/robot.json`.
   - Un élément tenu l'est à `hold` du centre, dans le rayon du robot, qui compte ce qu'il porte ([ADR 0013](0013-navmap-planner.md)). Un élément posé l'est devant le robot, en travers. Une construction posée est déclarée comme obstacle ([ADR 0013](0013-navmap-planner.md)) ; pour une porte, seulement ses deux piliers.
 - **Ce que fait chaque action.**
   - `pick_stones` prend toute la pile de la carrière de la pierre `element_id`.

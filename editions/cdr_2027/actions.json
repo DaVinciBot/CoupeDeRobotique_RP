@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "kind": "cdr.actions",
-  "approach_mm": 100,
+  "approach_mm": 230,
   "approach_speed_mps": 0.15,
   "hold_mm": 80,
   "actuator_timeout_s": 2.0,
