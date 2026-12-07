@@ -6,13 +6,14 @@ an action tells the world, and when it fails, more than the order of its command
 
 import asyncio
 import json
+import math
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from editions.cdr_2027.actions import ActionType, parse_actions
+from editions.cdr_2027.actions import ActionType, parse_actions, put_down_pose
 
 from dvb_brain.adapters.fake.actuators import FakeActuators
 from dvb_brain.adapters.fake.clock import FakeClock
@@ -22,6 +23,7 @@ from dvb_brain.app.edition import Edition
 from dvb_brain.app.files import load_file
 from dvb_brain.domain.actions import ActionOutcome, ActionResult
 from dvb_brain.domain.decoding import SchemaError
+from dvb_brain.domain.geometry import Pose
 from dvb_brain.domain.match_constants import parse_match_constants
 from dvb_brain.domain.motion import MoveCommand, MoveKind
 from dvb_brain.domain.strategy_model import Action
@@ -325,6 +327,17 @@ def test_backing_off_stays_within_the_reverse_limits(robot: RobotConfig) -> None
     # Backwards, the lidar sees nothing (ADR 0014): straight() would refuse the move
     assert SETTINGS.approach <= robot.navigation.reverse_max_distance
     assert SETTINGS.approach_speed <= robot.navigation.reverse_max_speed
+
+
+@pytest.mark.parametrize("element_id", [QUARRY_STONE, "blue_grail"])
+def test_a_held_element_stays_within_the_radius_of_the_robot(
+    edition: Edition, robot: RobotConfig, element_id: str
+) -> None:
+    # The radius counts the carried elements (RobotGeometry): the planner keeps them off the
+    # obstacles, and the carried Grail in the castle (ADR 0018)
+    held = put_down_pose(Pose(0.0, 0.0, 0.0), SETTINGS.hold)
+    footprint = replace(edition.arena.elements[element_id], pose=held).footprint()
+    assert max(math.hypot(x, y) for x, y in footprint.exterior.coords) <= robot.geometry.radius
 
 
 def test_the_carried_stones_stay_under_the_height_limit(edition: Edition) -> None:

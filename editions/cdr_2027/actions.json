@@ -3,7 +3,7 @@
   "kind": "cdr.actions",
   "approach_mm": 100,
   "approach_speed_mps": 0.15,
-  "hold_mm": 260,
+  "hold_mm": 80,
   "actuator_timeout_s": 2.0,
   "carry_lift_mm": 10,
   "shots": 4,

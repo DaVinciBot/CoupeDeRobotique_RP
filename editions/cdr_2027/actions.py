@@ -60,7 +60,7 @@ _CARRIED = ElementState(
 class ActionSettings:
     approach: float  # m, straight move from the pose of the step to the element, and back
     approach_speed: float  # m/s, low: the avoidance slows down a GOTO only (ADR 0015)
-    hold: float  # m, from the centre of the robot to the centre of a held element
+    hold: float  # m, from the centre of the robot to a held element, within its radius
     actuator_timeout: float  # s, of each command
     carry_lift: float  # m, height of the bottom of the carried stones (RG F.3)
     shots: int  # balls shot by shoot_balls
@@ -220,8 +220,7 @@ class _Actions:
         robot = await self._move(ctx, self._settings.approach)
         await self._command(ctx, LIFT, lift)
         await self._command(ctx, GRIPPER, OPEN)
-        front = robot.to_world(Vec2(self._settings.hold, 0.0))
-        at = Pose(front.x, front.y, robot.theta + math.pi / 2)
+        at = put_down_pose(robot, self._settings.hold)
         placed = ElementState(
             present=False, taken=True, placed_at=at, carried_by_us=False, confidence=1.0
         )
@@ -243,6 +242,12 @@ class _Actions:
             ended = "the deadline" if status is None else status.state
             raise _SequenceError(f"straight move of {distance} m ended with {ended}")
         return status.pose
+
+
+def put_down_pose(robot: Pose, ahead: float) -> Pose:
+    """Pose of the elements held ahead m in front of the robot: they lie across it."""
+    front = robot.to_world(Vec2(ahead, 0.0))
+    return Pose(front.x, front.y, robot.theta + math.pi / 2)
 
 
 def _standing(stone: ElementSpec, position: Vec2, theta: float) -> ElementSpec:
