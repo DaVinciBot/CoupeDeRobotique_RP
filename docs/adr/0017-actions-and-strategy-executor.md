@@ -71,16 +71,18 @@ Les séquences sont plausibles, en attendant la méca (TODO 14) : elles servent 
   - Les valeurs sont dans `editions/cdr_2027/actions.json`, toutes dans sa liste `provisional` : approche et sa vitesse, distance entre le centre du robot et l'élément tenu, délai des actionneurs, hauteur de transport, nombre de tirs.
 - **Séquences.**
   - Une action part de la pose de son étape. Elle s'approche en ligne droite, commande les actionneurs, puis recule de la même distance.
-  - Un élément posé l'est devant le robot, en travers. Une construction posée est déclarée comme obstacle ([ADR 0013](0013-navmap-planner.md)) ; pour une porte, seulement ses deux piliers.
+  - Un élément tenu l'est à `hold` du centre, dans le rayon du robot, qui compte ce qu'il porte ([ADR 0013](0013-navmap-planner.md)). Un élément posé l'est devant le robot, en travers. Une construction posée est déclarée comme obstacle ([ADR 0013](0013-navmap-planner.md)) ; pour une porte, seulement ses deux piliers.
 - **Ce que fait chaque action.**
   - `pick_stones` prend toute la pile de la carrière de la pierre `element_id`.
-  - `build_wall`, `build_tower` et `build_gate` posent 3, 1 et 3 pierres (RJ E.1.b).
+  - `build_wall`, `build_tower` et `build_gate` posent 3, 1 et 3 pierres (RJ E.1.b). La pince s'ouvre sur toutes les pierres portées : celles en trop sont déclarées posées devant, et leur emprise s'ajoute aux obstacles. Ne poser qu'une partie des pierres dépend de la méca (14).
   - `store_stones` pose toutes les pierres portées.
   - `raise_grail` prend notre Graal là où il est. Une fois porté, la même action le pose, levé, sur ce qui est devant le robot. Une stratégie la donne donc deux fois : dans la salle du trône, puis devant le support.
   - `shoot_balls` arme puis tire chaque boulet.
 - **Ordre des déclarations.**
   - Une pierre est déclarée portée une fois la pince fermée.
   - Le Graal est déclaré porté dès que la pince commence à se fermer : tenu ou non, le robot doit le garder dans le château (RJ E.2.b, [ADR 0018](0018-rules-2027.md)).
+  - Un élément posé, et ce qu'il construit, sont déclarés une fois la pince ouverte.
+  - Une action annulée pendant que la pince bouge déclare quand même ce changement : la pince continue vers sa position (`ActuatorPort.command`). Une pince `BLOCKED` n'a peut-être pas bougé : rien n'est déclaré.
 - **Issues.**
   - Un actionneur `BLOCKED` ou `TIMEOUT`, une ligne droite qui n'arrive pas, ou des pierres qui manquent pour construire donnent `FAILED`.
   - Une carrière vide, un Graal qui n'est plus à sa place, ou une pince déjà pleine donnent `SKIPPED`.

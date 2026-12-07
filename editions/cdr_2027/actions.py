@@ -6,9 +6,11 @@ robot.json (TODO 9.2); the values are in actions.json. All are provisional.
 
 An action tells each change of the world as soon as it makes it: a stone once the gripper has
 closed on it, the Grail as soon as the gripper starts closing, since held or not the robot must
-keep it in the castle (RJ E.2.b).
+keep it in the castle (RJ E.2.b). Cancelled while the gripper moves, it tells the change all the
+same: the gripper goes on to its position (ActuatorPort.command).
 """
 
+import asyncio
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -26,7 +28,7 @@ from dvb_brain.domain.motion import MotionState
 from dvb_brain.domain.strategy_model import Action
 from dvb_brain.domain.units import mm_to_m
 from dvb_brain.domain.world import Construction, ElementState
-from dvb_brain.services.actions import ActionContext, ActionRegistry, Handler
+from dvb_brain.services.actions import ActionContext, ActionRegistry, Handler, WorldChange
 
 from .table import STONE, grail_of, quarry_stacks
 
@@ -148,8 +150,7 @@ class _Actions:
             raise _SequenceError(
                 f"{action.type} needs {count} stones, the robot carries {len(carried)}"
             )
-        # Putting down only some of the carried stones depends on the mechanics (TODO 14)
-        at = await self._put_down(ctx, carried[:count], LOW)
+        at = await self._approach(ctx, LOW)
         stone = self._arena.elements[carried[0]]
         match action.type:
             case ActionType.BUILD_WALL:
@@ -163,8 +164,15 @@ class _Actions:
                     _standing(stone, at.to_world(Vec2(side * offset, 0.0)), at.theta).footprint()
                     for side in (-1, 1)
                 ]
-        for i, footprint in enumerate(footprints):
-            ctx.report(Construction(f"{action.type}:{carried[0]}:{i}", footprint))
+        if len(carried) > count:
+            # The gripper opens on every stone: the others lie in front. Putting down only some
+            # of them depends on the mechanics (TODO 14)
+            footprints.append(replace(stone, pose=at).footprint())
+        built = [
+            Construction(f"{action.type}:{carried[0]}:{i}", footprint)
+            for i, footprint in enumerate(footprints)
+        ]
+        await self._grip(ctx, OPEN, [*_put_down(carried, at), *built])
         await self._move(ctx, -self._settings.approach)
         return ActionResult.done()
 
@@ -173,9 +181,10 @@ class _Actions:
         carried = sorted(ctx.snapshot().carrying & self._stones)
         if not carried:
             return ActionResult.skipped("the robot carries no stone")
-        at = await self._put_down(ctx, carried, LOW)
+        at = await self._approach(ctx, LOW)
         footprint = replace(self._arena.elements[carried[0]], pose=at).footprint()
-        ctx.report(Construction(f"{action.type}:{carried[0]}", footprint))
+        stored = Construction(f"{action.type}:{carried[0]}", footprint)
+        await self._grip(ctx, OPEN, [*_put_down(carried, at), stored])
         await self._move(ctx, -self._settings.approach)
         return ActionResult.done()
 
@@ -184,9 +193,10 @@ class _Actions:
         grail = self._grails[ctx.side]
         world = ctx.snapshot()
         if grail in world.carrying:
-            at = await self._put_down(ctx, [grail], HIGH)
+            at = await self._approach(ctx, HIGH)
             footprint = replace(self._arena.elements[grail], pose=at).footprint()
-            ctx.report(Construction(f"{action.type}:{grail}", footprint))  # ADR 0013
+            raised = Construction(f"{action.type}:{grail}", footprint)  # an obstacle, ADR 0013
+            await self._grip(ctx, OPEN, [*_put_down([grail], at), raised])
             await self._move(ctx, -self._settings.approach)
             return ActionResult.done()
         if world.carrying:
@@ -207,29 +217,34 @@ class _Actions:
         await self._command(ctx, LIFT, LOW)
         await self._command(ctx, GRIPPER, OPEN)
         await self._move(ctx, self._settings.approach)
+        held = [ElementChange(element_id, _CARRIED) for element_id in ids]
         if tell_first:
-            self._tell(ctx, ids, _CARRIED)
-        await self._command(ctx, GRIPPER, CLOSED)
-        if not tell_first:
-            self._tell(ctx, ids, _CARRIED)
+            _report(ctx, held)
+            held = []
+        await self._grip(ctx, CLOSED, held)
         await self._command(ctx, LIFT, CARRY)
         await self._move(ctx, -self._settings.approach)
 
-    async def _put_down(self, ctx: ActionContext, ids: Sequence[str], lift: str) -> Pose:
-        """Approach, put the elements down in front and return where: they lie across it."""
+    async def _approach(self, ctx: ActionContext, lift: str) -> Pose:
+        """Approach and lower the held elements; return where they go down."""
         robot = await self._move(ctx, self._settings.approach)
         await self._command(ctx, LIFT, lift)
-        await self._command(ctx, GRIPPER, OPEN)
-        at = put_down_pose(robot, self._settings.hold)
-        placed = ElementState(
-            present=False, taken=True, placed_at=at, carried_by_us=False, confidence=1.0
-        )
-        self._tell(ctx, ids, placed)
-        return at
+        return put_down_pose(robot, self._settings.hold)
 
-    def _tell(self, ctx: ActionContext, ids: Sequence[str], state: ElementState) -> None:
-        for element_id in ids:
-            ctx.report(ElementChange(element_id, state))
+    async def _grip(
+        self, ctx: ActionContext, position: str, changes: Sequence[WorldChange]
+    ) -> None:
+        """Move the gripper, then tell the changes it makes.
+
+        Cancelled, the gripper goes on to position (ActuatorPort.command): the changes are told
+        all the same. Blocked, it may not have moved: they are not.
+        """
+        try:
+            await self._command(ctx, GRIPPER, position)
+        except asyncio.CancelledError:
+            _report(ctx, changes)
+            raise
+        _report(ctx, changes)
 
     async def _command(self, ctx: ActionContext, actuator: str, position: str) -> None:
         result = await ctx.actuators.command(actuator, position, self._settings.actuator_timeout)
@@ -242,6 +257,18 @@ class _Actions:
             ended = "the deadline" if status is None else status.state
             raise _SequenceError(f"straight move of {distance} m ended with {ended}")
         return status.pose
+
+
+def _put_down(ids: Sequence[str], at: Pose) -> list[WorldChange]:
+    placed = ElementState(
+        present=False, taken=True, placed_at=at, carried_by_us=False, confidence=1.0
+    )
+    return [ElementChange(element_id, placed) for element_id in ids]
+
+
+def _report(ctx: ActionContext, changes: Sequence[WorldChange]) -> None:
+    for change in changes:
+        ctx.report(change)
 
 
 def put_down_pose(robot: Pose, ahead: float) -> Pose:

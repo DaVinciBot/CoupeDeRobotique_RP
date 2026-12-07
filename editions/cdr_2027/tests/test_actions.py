@@ -197,6 +197,27 @@ async def test_the_grail_is_told_carried_before_the_gripper_closes(
 
 
 @pytest.mark.asyncio
+async def test_the_grail_is_told_put_down_when_cancelled_while_the_gripper_opens(
+    clock: FakeClock,
+    actuators: FakeActuators,
+    world: WorldModel,
+    ctx: ActionContext,
+    registry: ActionRegistry,
+) -> None:
+    # Cancelled, the gripper goes on opening (ActuatorPort.command): even if the step ends now
+    mark(world, {"blue_grail"}, carried=True)
+    task = asyncio.ensure_future(registry.get("raise_grail")(ctx, action("raise_grail")))
+    await advance_until(clock, lambda: ("gripper", "open") in actuators.commands)
+
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
+
+    snapshot = world.snapshot(clock.now())
+    assert snapshot.carrying == set() and len(snapshot.our_constructions) == 1
+
+
+@pytest.mark.asyncio
 async def test_raise_grail_takes_our_grail_then_puts_it_up_in_front(
     clock: FakeClock,
     actuators: FakeActuators,
@@ -239,7 +260,8 @@ async def test_raise_grail_skips_when_our_grail_is_not_in_its_place(
     ("type_name", "placed", "footprints"),
     [
         ("build_wall", 3, [0.32 * 0.11]),  # 3 stones lying down (RJ E.1.b)
-        ("build_tower", 1, [0.11 * 0.11]),  # 1 stone standing up
+        # 1 stone standing up; the gripper opens on all 3, the 2 others lie in front (TODO 14)
+        ("build_tower", 3, [0.11 * 0.11, 0.32 * 0.11]),
         ("build_gate", 3, [0.11 * 0.11, 0.11 * 0.11]),  # the 2 pillars: under the top, a way
         ("store_stones", 3, [0.32 * 0.11]),
     ],
@@ -272,6 +294,40 @@ async def test_a_construction_puts_its_stones_down_in_front(
     areas = sorted(c.value.footprint.area for c in snapshot.our_constructions.values())
     assert areas == pytest.approx(sorted(footprints))
     assert fake_motion.moves == [straight(SETTINGS.approach), straight(-SETTINGS.approach)]
+
+
+@pytest.mark.parametrize(
+    ("type_name", "held", "position"),
+    [
+        ("pick_stones", False, "closed"),
+        ("build_wall", True, "open"),
+        ("store_stones", True, "open"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_the_stones_are_told_when_cancelled_while_the_gripper_moves(
+    clock: FakeClock,
+    actuators: FakeActuators,
+    world: WorldModel,
+    ctx: ActionContext,
+    registry: ActionRegistry,
+    edition: Edition,
+    type_name: str,
+    held: bool,
+    position: str,
+) -> None:
+    # Cancelled, the gripper goes on moving (ActuatorPort.command): even if the step ends now
+    stones = stack(edition, QUARRY_STONE)
+    if held:
+        mark(world, stones, carried=True)
+    task = asyncio.ensure_future(registry.get(type_name)(ctx, action(type_name, QUARRY_STONE)))
+    await advance_until(clock, lambda: ("gripper", position) in actuators.commands)
+
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
+
+    assert world.snapshot(clock.now()).carrying == (set() if held else stones)
 
 
 @pytest.mark.parametrize("type_name", ["build_wall", "build_tower", "build_gate"])
