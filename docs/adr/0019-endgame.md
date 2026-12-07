@@ -98,11 +98,12 @@ Si le retour n'aboutit pas, le minuteur de 8.1 relâche tout à 100 s (`release_
 
 ## Conséquences
 
-- 8.1 lance `Endgame.run(executor.run(match), match)`, envoie `END_BUDGET` quand `returning` passe à vrai, et garde son propre minuteur de fin. Ce minuteur coupe tout à 100 s moins `hard_stop_margin_s`, alors que la fin de match vise la fin du match : `end_reserve_s` doit couvrir cette marge.
+- 8.1 lance `Endgame.run(executor.run(match), match)`, envoie `END_BUDGET` quand `returning` passe à vrai, et garde son propre minuteur de fin. Ce minuteur coupe tout à 100 s moins `hard_stop_margin_s`, alors que la fin de match vise la fin du match : `end_reserve_s` doit couvrir cette marge : 9.2 refuse au lancement une stratégie dont la réserve est plus courte.
 - 9.1 ajoute les positions rentrées des actionneurs à la config. 9.2 compose `Endgame` avec elles, la section `endgame` et `end_reserve_s` de la stratégie.
 - La section 9.2 de l'architecture et la ligne de la TODO 7.4 sont réécrites pour le lâcher à l'arrivée.
 - À valider sur le matériel :
   - vitesses du retour ;
   - tolérance de la pose de fin ;
   - pose de fin avec l'empreinte réelle du robot, qui n'est pas un disque ;
-  - positions rentrées des actionneurs.
+  - positions rentrées des actionneurs, qui ne reprennent rien de ce qui vient d'être lâché : une pince qui se referme dessus le tiendrait encore à la fin (RJ E.1.b, E.2.b).
+- À faire confirmer (FAQ) : les pierres portées, lâchées à l'arrivée dans la salle du trône, sont dans la cour. Comptent-elles parmi les 3 pierres stockées (RJ E.1.b) ?

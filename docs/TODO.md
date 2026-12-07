@@ -362,8 +362,8 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Validations croisées : profil `match` ⇒ tout réel sauf le calcul déporté, évitement actif.
 - [ ] Hauteur de chaque position nommée d'actionneur, déclarée dans la config (l'angle d'un servo ne la donne pas) : au-dessus de la hauteur max de `config/match.json` (RG F.3), la config est refusée ; une hauteur inconnue est marquée et refusée en profil `match` (ADR 0011).
 - [ ] Erreur lisible qui nomme le champ (`navigation.avoidance.wait_s: expected >= 0, got -1`).
-- [ ] Valeurs encore inconnues marquées explicitement, refusées en profil `match` : la liste `provisional` de `config/robot.json` (ADR 0013), et celle de `editions/cdr_2027/actions.json` (ADR 0017).
-- [ ] Positions rentrées des actionneurs, que la fin de match commande une fois arrivée (ADR 0019). La section `endgame` est déjà là (7.4).
+- [ ] Valeurs encore inconnues marquées explicitement, refusées en profil `match` : la liste `provisional` de `config/robot.json` (ADR 0013), et celle de `editions/cdr_2027/actions.json` (ADR 0017), que l'interface `Edition` devra exposer (ADR 0006).
+- [ ] Positions rentrées des actionneurs, que la fin de match commande une fois arrivée (ADR 0019) : aucune ne reprend ce qui vient d'être lâché (pince ouverte, RJ E.1.b, E.2.b). La section `endgame` est déjà là (7.4).
 - [ ] Vitesse max du robot dans la config : au chargement, vérifier que la zone d'anticipation dépasse la zone d'arrêt à cette vitesse, sinon le robot s'arrête sans avoir ralenti. Avec les valeurs provisoires et r = 212 mm, l'écart s'annule vers 0,63 m/s (ADR 0015).
 
 ### 9.2 Composition — `app/main.py`
@@ -373,8 +373,8 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Tâche qui remplit le `WorldModel` depuis les ports : statuts de `MotionPort.status()` datés sur la `Clock` du brain, pistes du lidar, observations du calcul déporté (ADR 0012).
 - [ ] `Avoidance.run()` lancée dans le `TaskGroup` avec la tâche qui copie les pistes dans le `WorldModel`, et `avoidance.status()` passé au `Navigator` (ADR 0015).
 - [ ] Édition chargée au lancement par `load_edition(cfg.edition)`, ses actions enregistrées : `ActionRegistry()`, `edition.register_actions(registry)`, `check_strategy(..., action_types=registry.types())` ; les services reçoivent ses morceaux, jamais l'`Edition` (ADR 0006, ADR 0017).
-- [ ] Noms d'actionneurs et de positions des actions de l'édition (`gripper`, `lift`, `launcher`…) vérifiés dans la config au lancement (ADR 0017).
-- [ ] `StrategyExecutor` et `Endgame` composés : section `endgame`, positions rentrées, `end_reserve_s` de la stratégie (ADR 0017, ADR 0019).
+- [ ] Noms d'actionneurs et de positions des actions de l'édition (`gripper`, `lift`, `launcher`…) vérifiés dans la config au lancement ; l'interface `Edition` devra les exposer (ADR 0006, ADR 0017).
+- [ ] `StrategyExecutor` et `Endgame` composés : section `endgame`, positions rentrées, `end_reserve_s` de la stratégie, refusé au lancement s'il est sous `hard_stop_margin_s` (ADR 0017, ADR 0019).
 - [ ] Commande `dvb-brain --config --profile --strategy --side`.
 - [ ] Tirette virtuelle en profil `test` uniquement (4.5).
 
@@ -712,7 +712,7 @@ Chaque point bloque les cases indiquées.
 | Sens de `element_id` pour `pick_stones` : proposé, une pierre de la carrière, et l'action prend toute la pile ; `store_stones`, 7e type d'action 2027, pour stocker les pierres dans la cour (ADR 0017, à confirmer) | 7.1, 21.2 |
 | Graal : taille (cube de 80 mm provisoire ; plus de 60 mm, RJ E.2.b, et moins de 86 mm pour que la pose de fin reste libre), place (coin de la salle du trône contre la bordure du fond), et ordre recalage puis Graal, car le recalage arrière toucherait le Graal (ADR 0018) | 2.4, 7.2, 8.1 |
 | Lecture du règlement 2027 par les garde-fous (ADR 0018) : « sans détruire uniquement le château adverse » (RJ E.1.b) lu comme « jamais une pierre de rempart adverse » ; pierre stockée = pierre posée par nous dans la cour, centre hors des remparts ; hauteur au-dessus de 350 mm contrôlée au centre du robot. À faire confirmer (FAQ) et valider avec la méca | 7.2 |
-| Fin de match (ADR 0019) : réglages provisoires de la section `endgame` de `config/robot.json` (0,5 m/s, 180 °/s, tolérance 20 mm, période 0,5 s), positions rentrées des actionneurs, pose de fin avec l'empreinte réelle du robot, qui n'est pas un disque | 7.4, 9.1, 21.1 |
+| Fin de match (ADR 0019) : réglages provisoires de la section `endgame` de `config/robot.json` (0,5 m/s, 180 °/s, tolérance 20 mm, période 0,5 s), positions rentrées des actionneurs, qui ne reprennent rien de ce qui vient d'être lâché, pose de fin avec l'empreinte réelle du robot, qui n'est pas un disque. Règlement : les pierres portées, lâchées à l'arrivée dans la salle du trône, sont dans la cour ; comptent-elles parmi les 3 pierres stockées (RJ E.1.b) ? À faire confirmer (FAQ) | 7.4, 9.1, 21.1 |
 | GPIO, pull-up et niveau logique de la tirette | 15.3 |
 | Câblage du BAU conforme à R1, R2 et R8 du document d'asservissement | 13.3, 8.2 |
 | Variante ROS 2 et pilote du TiM561, résolution angulaire réelle | 11.3, 16.1 |
