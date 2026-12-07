@@ -1,6 +1,6 @@
 # ADR 0006 — Interface `Edition` et chargement d'une édition
 
-- **Statut** : proposé ; amendé par l'[ADR 0014](0014-motion-plan-navigator.md) (`MatchRules.forbidden_zones(side, world)` prend le côté)
+- **Statut** : proposé ; amendé par l'[ADR 0014](0014-motion-plan-navigator.md) (`MatchRules.forbidden_zones(side, world)` prend le côté), l'[ADR 0017](0017-actions-and-strategy-executor.md) (`Edition.register_actions`) et l'[ADR 0018](0018-rules-2027.md) (`MatchRules.action_refusal` remplace `is_action_allowed`)
 - **Date** : 2026-11-13
 - **Cases** : [TODO 2.7](../TODO.md#27-interface-edition)
 
@@ -18,7 +18,7 @@ Le socle doit charger l'édition par son nom, lu dans la config. Or le dossier `
 | --- | --- |
 | `Edition.id`, `Edition.arena`, `Edition.scoring`, `Edition.rules()` | 2.7 (cette décision) |
 | `MatchRules.end_zones(side)` | 2.7 |
-| `MatchRules.is_action_allowed(action, world, t)`, `MatchRules.forbidden_zones(world)` | le `WorldSnapshot` (4), les garde-fous (7.2) |
+| `MatchRules.action_refusal(side, action, world, t)` ([ADR 0018](0018-rules-2027.md)), `MatchRules.forbidden_zones(side, world)` | le `WorldSnapshot` (4), les garde-fous (7.2) |
 | `Edition.register_actions(registry)` | le registre d'actions (7.1) |
 | `Edition.sim_elements()` | la simulation (11.1) |
 
