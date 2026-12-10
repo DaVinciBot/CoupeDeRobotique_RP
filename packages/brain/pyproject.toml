@@ -4,8 +4,11 @@ version = "0.0.0"
 description = "Main robot brain: strategy, navigation, avoidance, match and safety"
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "dvb-usb-com",
     "msgspec>=0.22.0",
     "numpy>=2.5.4",
+    "pyserial>=3.5",
+    "pyserial-asyncio-fast>=0.16",
     "shapely>=2",
 ]
 

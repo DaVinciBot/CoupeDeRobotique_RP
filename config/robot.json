@@ -26,6 +26,9 @@
   "control": {
     "max_accel_mps2": 1.0
   },
+  "teensy": {
+    "motor_serial_number": null
+  },
   "endgame": {
     "speed_mps": 0.5,
     "angular_speed_dps": 180,
@@ -55,6 +58,7 @@
     "endgame.speed_mps",
     "endgame.angular_speed_dps",
     "endgame.tolerance_mm",
-    "endgame.period_s"
+    "endgame.period_s",
+    "teensy.motor_serial_number"
   ]
 }

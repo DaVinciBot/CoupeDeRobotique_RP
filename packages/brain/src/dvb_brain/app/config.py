@@ -3,8 +3,8 @@
 The file is decoded at startup into SI dataclasses of the domain, which the services receive.
 For now it holds the geometry and the navigation (TODO 5.1, 5.3, ADR 0013, 0014), the avoidance
 and the MAX_ACCEL setting of the motor board it brakes at (TODO 6.1, ADR 0015), the return of the
-end of the match (TODO 7.4, ADR 0019) and the lifetimes of the world model (TODO 4); TODO 9.1
-adds the rest.
+end of the match (TODO 7.4, ADR 0019), the lifetimes of the world model (TODO 4) and the serial
+number of the motor board (TODO 15.1); TODO 9.1 adds the rest.
 """
 
 from dataclasses import dataclass
@@ -28,6 +28,7 @@ class RobotConfig:
     avoidance: AvoidanceSettings
     endgame: EndgameSettings
     world: WorldLifetimes
+    motor_serial_number: str | None  # USB serial number of the motor Teensy; None: unknown yet
     # Fields whose value is not known yet, e.g. "geometry.radius_mm": TODO 9.1 refuses them in
     # the match profile.
     provisional: frozenset[str]
@@ -66,6 +67,7 @@ def parse_robot_config(data: bytes) -> RobotConfig:
             element_seen=raw.world.element_seen_ttl_s,
             odometry_history=raw.world.odometry_history_s,
         ),
+        motor_serial_number=raw.teensy.motor_serial_number,
         provisional=frozenset(raw.provisional),
     )
 
@@ -142,6 +144,11 @@ class _EndgameSection(msgspec.Struct, forbid_unknown_fields=True):
     period_s: Positive
 
 
+# The Teensy boards, found by the serial number of their USB port (architecture 6.1, ADR 0020)
+class _TeensySection(msgspec.Struct, forbid_unknown_fields=True):
+    motor_serial_number: str | None
+
+
 class _WorldSection(msgspec.Struct, forbid_unknown_fields=True):
     lidar_tracks_ttl_s: Positive
     remote_ttl_s: Positive
@@ -156,5 +163,6 @@ class _RobotFile(msgspec.Struct, forbid_unknown_fields=True):
     navigation: _NavigationSection
     control: _ControlSection
     endgame: _EndgameSection
+    teensy: _TeensySection
     world: _WorldSection
     provisional: list[Id] = []

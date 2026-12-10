@@ -48,6 +48,7 @@ def valid_document() -> dict[str, Any]:
             "tolerance_mm": 30,
             "period_s": 0.25,
         },
+        "teensy": {"motor_serial_number": "16384000"},
         "world": {
             "lidar_tracks_ttl_s": 0.25,
             "remote_ttl_s": 0.5,
@@ -295,3 +296,15 @@ def test_robot_config_gives_a_provisional_endgame() -> None:
         "endgame.tolerance_mm",
         "endgame.period_s",
     } <= config.provisional
+
+
+def test_parse_robot_config_gives_the_serial_number_of_the_motor_board() -> None:
+    assert parse_robot_config(encode(valid_document())).motor_serial_number == "16384000"
+
+
+def test_robot_config_marks_the_serial_number_of_the_motor_board_unknown() -> None:
+    # read on the board once it is in hand (TODO 13.6), refused in the match profile (TODO 9.1)
+    config = load_file(ROBOT_CONFIG, parse_robot_config)
+
+    assert config.motor_serial_number is None
+    assert "teensy.motor_serial_number" in config.provisional

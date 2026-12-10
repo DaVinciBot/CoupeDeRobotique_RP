@@ -9,7 +9,7 @@ this port.
 from typing import Protocol
 
 from dvb_brain.domain.geometry import Pose
-from dvb_brain.domain.motion import MotionStatus, MoveCommand, StopMode
+from dvb_brain.domain.motion import ControlSettings, MotionStatus, MoveCommand, StopMode
 from dvb_brain.ports.watch import Watch
 
 
@@ -18,7 +18,9 @@ class MotionPort(Protocol):
         """Run one move and return the status that ends it: ARRIVED, BLOCKED or STOPPED.
 
         The port gives the move its move_id, never 0. One move at a time: calling move() while
-        another one runs, or after stop(URGENT), raises RuntimeError. Cancelling move() stops
+        another one runs, or after stop(URGENT), raises RuntimeError. So does the Teensy adapter
+        before the first status of the board, whose last move_id it must not reuse (ADR 0020): the
+        INIT waits for the board first (TODO 8.1). Cancelling move() stops
         the robot as stop(SMOOTH) does before the cancellation goes on: giving up the wait never
         leaves the robot moving. move() does not detect a lost link, nor a MOVE the board ignores
         (not configured, heartbeat lost, emergency stop, invalid command: ADR 0003); the caller
@@ -78,6 +80,23 @@ class MotionPort(Protocol):
         MOVING), or after stop(URGENT). Return once a status shows the new pose, within the
         precision of the wire (float32, theta wrapped by the board: ADR 0003); the caller bounds
         its wait on the Clock.
+        """
+        ...
+
+    async def set_control_params(self, settings: ControlSettings) -> None:
+        """Send the 17 settings of the board, one SET_CONTROL_PARAMS each (ADR 0003).
+
+        Return without waiting for the board: the caller (INIT, TODO 8.1) waits for
+        status().configured, bounded on the Clock. The board ignores a value out of its range, and
+        stays not configured until it has each setting. Never raises, even with a dead link.
+        """
+        ...
+
+    def current_move(self) -> MoveCommand | None:
+        """Return the command of the running move(), with the max_speed it was last sent with.
+
+        None when no move() runs. The avoidance points the safety zone of a straight line that
+        starts from rest with it (TODO 6.1, ADR 0015).
         """
         ...
 

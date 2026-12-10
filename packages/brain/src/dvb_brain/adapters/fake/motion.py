@@ -11,7 +11,14 @@ import math
 from dataclasses import dataclass, replace
 
 from dvb_brain.domain.geometry import Pose, Vec2, normalize_angle, shortest_rotation
-from dvb_brain.domain.motion import MotionState, MotionStatus, MoveCommand, MoveKind, StopMode
+from dvb_brain.domain.motion import (
+    ControlSettings,
+    MotionState,
+    MotionStatus,
+    MoveCommand,
+    MoveKind,
+    StopMode,
+)
 from dvb_brain.ports.clock import Clock
 from dvb_brain.ports.watch import Watch
 
@@ -166,6 +173,7 @@ class FakeMotion:
         # The port
         self._last_move_id = 0
         self._move: tuple[int, asyncio.Future[MotionStatus]] | None = None
+        self._current: MoveCommand | None = None  # command of the running move()
         self._goto: tuple[int, MoveCommand] | None = None  # the running GOTO, until a stop
         self._goto_speed = 0.0  # m/s, the max_speed the running GOTO was last sent with
         self._reset: tuple[Pose, asyncio.Future[None]] | None = None
@@ -181,6 +189,7 @@ class FakeMotion:
         self.stops: list[tuple[float, StopMode]] = []
         self.moves: list[MoveCommand] = []  # one per move(); a set_max_speed resend not counted
         self.speed_changes: list[float] = []  # max_speed of each GOTO sent again
+        self.control_params: list[ControlSettings] = []
 
     # Motion port
 
@@ -192,6 +201,7 @@ class FakeMotion:
         self._last_move_id += 1
         done: asyncio.Future[MotionStatus] = asyncio.get_running_loop().create_future()
         self._move = (self._last_move_id, done)
+        self._current = cmd
         self._goto = (self._last_move_id, cmd) if cmd.kind is MoveKind.GOTO else None
         self._goto_speed = cmd.max_speed
         self.moves.append(cmd)
@@ -205,6 +215,7 @@ class FakeMotion:
             raise
         finally:
             self._move = None
+            self._current = None
             self._goto = None
 
     async def stop(self, mode: StopMode) -> None:
@@ -226,9 +237,10 @@ class FakeMotion:
         if max_speed == self._goto_speed:
             return True  # sent again, it would only reset the block detection of the board
         self._goto_speed = max_speed
+        self._current = replace(self._goto[1], max_speed=max_speed)
         self.speed_changes.append(max_speed)
         if not self._silent:
-            self._change_speed(replace(self._goto[1], max_speed=max_speed))
+            self._change_speed(self._current)
         return True
 
     async def heartbeat(self) -> None:
@@ -251,6 +263,17 @@ class FakeMotion:
             await done
         finally:
             self._reset = None
+
+    async def set_control_params(self, settings: ControlSettings) -> None:
+        self.control_params.append(settings)
+        if not self._silent:
+            self._max_speed = settings.max_speed
+            self._max_accel = settings.max_accel
+            self._max_angular_speed = settings.max_angular_speed
+            self._max_angular_accel = settings.max_angular_accel
+
+    def current_move(self) -> MoveCommand | None:
+        return self._current
 
     def status(self) -> Watch[MotionStatus]:
         return self._status
