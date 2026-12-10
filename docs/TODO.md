@@ -260,7 +260,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [x] Mode réduit près d'un élément ou de nos constructions : zone raccourcie et vitesse réduite, jamais supprimée ; automatique dès qu'une de ces empreintes touche la zone d'anticipation (ADR 0015).
 - [x] Masquage des pistes sur nos constructions (+ quelques cm).
 - [x] Tests : v = 0,3 m/s → ≈ 85 mm et v = 0,5 m/s → ≈ 190 mm avant marge avec 1 m/s² ; adversaire juste dans / juste hors de la zone.
-- [ ] Au départ d'une ligne droite, le statut montre encore v = 0 et la zone n'est que le disque : y ajouter la distance d'arrêt depuis l'arrêt, dans le sens de la ligne à venir seulement, rien pendant une rotation. Le `MotionPort` doit exposer la commande en cours (amende l'ADR 0010 ; avec 15.1). Une bande fixe le long du cap a été écartée : elle tourne avec le robot et le bloque près d'un adversaire garé (ADR 0015).
+- [ ] Au départ d'une ligne droite, le statut montre encore v = 0 et la zone n'est que le disque : y ajouter la distance d'arrêt depuis l'arrêt, dans le sens de la ligne à venir seulement, rien pendant une rotation. Le `MotionPort` expose la commande en cours : `current_move()` (ADR 0020). Une bande fixe le long du cap a été écartée : elle tourne avec le robot et le bloque près d'un adversaire garé (ADR 0015).
 - [ ] Tests de propriétés (Hypothesis) de la zone de sécurité, par exemple : en ligne droite, une piste touchée à une vitesse l'est aussi à toute vitesse plus grande dans le même sens (relecture de 6.1).
 
 ### 6.2 Service `Avoidance` — `services/avoidance.py`
@@ -333,7 +333,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 8.1 `MatchManager` — `services/match_manager.py`
 
 - [ ] `INIT` : attente des liens, vérification du profil `match` et de l'absence de ressource simulée (4.5).
-- [ ] `INIT` : envoi des 17 réglages d'asservissement (5.6) à la Teensy moteur, un `SET_CONTROL_PARAMS` par réglage, puis attente de `MotionStatus.configured` ; méthode du `MotionPort` à ajouter (ADR 0003, ADR 0010) (attend 12.1). `MAX_ACCEL` vaut `control.max_accel_mps2`, la décélération que suppose la zone de sécurité (ADR 0015).
+- [ ] `INIT` : envoi des 17 réglages d'asservissement (5.6) à la Teensy moteur, un `SET_CONTROL_PARAMS` par réglage, puis attente de `MotionStatus.configured` ; par `MotionPort.set_control_params`, ajoutée avec 15.1 (ADR 0003, ADR 0020), renvoyés si `configured` ne vient pas : un `SET_CONTROL_PARAMS` abîmé peut se perdre. Les 17 valeurs vont dans `config/robot.json` (9.1). `MAX_ACCEL` vaut `control.max_accel_mps2`, la décélération que suppose la zone de sécurité (ADR 0015).
 - [ ] `CALIBRATING` : recalage contre deux bordures puis `RESET_POSE`, objectif < 30 s (préparation de 3 min, RG H.1) ; robot entièrement dans la salle du trône ensuite (RJ D.3.b). Un nouveau `CALIBRATE` recommence un recalage raté (ADR 0007).
 - [ ] Recalage par `Navigator.recalibrate` (ADR 0014) : d'abord un `RESET_POSE` à la pose de départ approchée, `ROTATE_TO` visant un cap absolu ; à trancher, vérifier que la pose au contact est proche de la bordure visée avant de la garder, un contact contre autre chose (rien n'est vu derrière) faussant la pose.
 - [ ] `ARMED` : tirette en place exigée, seul le front « retirée » compte (anti-rebond dans l'adaptateur, 15.3).
@@ -549,13 +549,15 @@ Le firmware moteur (13.1 à 13.4) et usb_com v2 (12.3) n'ont tourné que sur PC 
 
 ### 15.1 Teensy moteur — `adapters/teensy/motion.py`
 
-- [ ] Lecture asynchrone (`pyserial-asyncio-fast`) au-dessus d'usb_com v2, un seul écrivain.
-- [ ] Port trouvé par numéro de série (`/dev/dvb-motor`), reconnexion automatique ; un lien perdu en match reste un `FAULT`.
-- [ ] Conversion des types du brain (`MoveCommand`, `MotionStatus`) vers les messages de l'ADR 0003 dans cet adaptateur et nulle part ailleurs : ID, octet de drapeaux, `float`.
-- [ ] `move()` : `move_id` attribué sur 16 bits, qui boucle sans repasser par 0, `Future` résolu par le `MOTION_STATUS` correspondant ; `set_max_speed()` renvoie le `GOTO` en cours avec le même `move_id` ; `reset_pose()` confirmé à la précision du fil près (`float`, θ modulo 2π).
-- [ ] `PRINT` → `brain.log` sous `hardware.teensy`.
-- [ ] Tests contre la Teensy virtuelle sur `pty` (case 13.5), trames abîmées et débranchement compris ; tests de contrat du `MotionPort` (3.5).
-- [ ] `set_max_speed` borné comme dans `FakeMotion`, vérifié par les tests de contrat (ADR 0015) ; commande en cours exposée, pour la bande de départ orientée de 6.1.
+- [x] Lecture asynchrone (`pyserial-asyncio-fast`) au-dessus d'usb_com v2 (son codec, pas la classe `Com`), un seul écrivain (ADR 0020).
+- [x] Port cherché par numéro de série (`teensy.motor_serial_number` de `config/robot.json`), ou ouvert par son chemin pour la Teensy virtuelle ; reconnexion automatique ; un lien perdu ne relance aucun mouvement, le `FAULT` est déclaré par le `SafetyMonitor` (8.2, ADR 0020).
+- [ ] Sur la vraie Teensy moteur (attend 13.6) : numéro de série lu puis mis dans `config/robot.json` (Points à valider), port trouvé par l'adaptateur, reconnexion après un câble débranché puis rebranché.
+- [x] Conversion des types du brain (`MoveCommand`, `MotionStatus`) vers les messages de l'ADR 0003 dans cet adaptateur et nulle part ailleurs : ID, octet de drapeaux, `float`.
+- [x] `move()` : `move_id` attribué sur 16 bits, qui boucle sans repasser par 0, `Future` résolu par le `MOTION_STATUS` correspondant ; `set_max_speed()` renvoie le `GOTO` en cours avec le même `move_id` ; `reset_pose()` confirmé à la précision du fil près (`float`, θ modulo 2π) ; premier `move_id` après celui de la carte (ADR 0020).
+- [x] `PRINT` → logger `hardware.teensy` ; le fichier `brain.log` arrive avec 9.3.
+- [x] Tests contre la Teensy virtuelle sur `pty` (case 13.5), trames abîmées et débranchement compris ; tests de contrat du `MotionPort` (3.5) sur `FakeMotion` et sur la Teensy virtuelle (ADR 0020).
+- [x] `set_max_speed` borné comme dans `FakeMotion`, vérifié par les tests de contrat (ADR 0015) ; commande en cours exposée par `MotionPort.current_move()`, pour la bande de départ orientée de 6.1 (ADR 0020).
+- [x] `MotionPort.set_control_params` : les 17 réglages, un `SET_CONTROL_PARAMS` chacun, pour l'`INIT` de 8.1 (ADR 0020).
 
 ### 15.2 Teensy actionneurs — `adapters/teensy/actuators.py`
 
@@ -730,6 +732,9 @@ Chaque point bloque les cases indiquées.
 | Codeurs sur des broches des décodeurs de quadrature matériels (R5) : les broches actuelles (11 à 14) passent par des interruptions | 13.2 |
 | Roues codeuses : réglage du DIP switch des AMT102-V, diamètre et entraxe mesurés (`config.h`) | 13.2 |
 | Tension de poussée contre la bordure (`PUSH_VOLTAGE`) : force acceptable pour le robot et la table | 8.1 |
+| Numéro de série USB de la Teensy moteur : `null` dans `config/robot.json` (`teensy.motor_serial_number`), listé dans `provisional`. À lire sur la carte avec l'outil `get_serial_number` d'usb_com dès qu'on l'a en main (ADR 0020) | 13.6, 15.1 |
+| Robot immobile avant `RESET_POSE` : la carte dit `STOPPED` dès que sa consigne s'arrête, mais l'asservissement peut encore ramener le robot sur elle (Teensy virtuelle : environ 1 mm, jusqu'à 1,8 s après un mouvement annulé à 0,4 m/s). Un `RESET_POSE` envoyé pendant ce temps n'est pas confirmé à la précision du fil (3 fois sur 8 à 1,1 s). Le recalage attendra une pose immobile, ou la confirmation se fera à `POSITION_TOLERANCE` près (amendement de l'ADR 0010, ADR 0020). À mesurer sur la vraie carte | 13.6, 8.1, 21.1 |
+| Trames abîmées sur le vrai USB : comme usb_com, le brain renvoie au `NACK` son dernier message, et son dernier `STOP` ; un `MOVE`, un `RESET_POSE` ou un réglage abîmé suivi d'un heartbeat avant le `NACK` est perdu (ADR 0020). Compter les `NACK` lors des essais | 13.6 |
 | Teensy moteur quand on débranche son câble USB : alimentée seulement par l'USB, elle s'éteint ; alimentée aussi par le robot, elle continue et son chien de garde arrête le robot, comme la Teensy virtuelle (ADR 0016) | 13.6, 15.1 |
 | Variante ROS 2 et pilote du TiM561, résolution angulaire réelle | 11.3, 16.1 |
 | Horloge commune container lidar / brain pour l'horodatage des balayages | 16.1, 16.2 |

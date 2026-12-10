@@ -382,6 +382,8 @@ Tout passe par le brain, sauf le calcul déporté qui diffuse ses observations. 
 
 `messages.h` et `messages.py` restent écrits à la main ; la CI vérifie qu'ils ont les mêmes ID et tailles, et teste l'aller-retour Python ↔ C++ (compilé sur PC) avec des trames abîmées. On peut potentiellement passer sur du rdt 2.2 si trop de pertes.
 
+Le brain se sert du codec d'usb_com v2 (`framing.py`, `messages.py`) dans son adaptateur asyncio de la Teensy moteur, et non de la classe `Com`, qui lit dans un thread : un seul écrivain, la boucle asyncio, et le traitement des `NACK` d'usb_com, plus le renvoi du dernier `STOP` ([ADR 0020](adr/0020-motor-teensy-adapter.md)).
+
 **Messages existants** : `SET_TARGET_POSITION` (0), `SET_PID` (1), `SET_ODOMETRIE` (2), actionneurs (3–8), `RESET_TEENSY` (126), `NACK` (127), `UPDATE_ROLLING_BASIS` (128), `SWITCH_STATE_RETURN` (129), `PRINT` (254), `UNKNOWN_MSG_TYPE` (255). Ceux de la base roulante disparaissent ; les actionneurs, `RESET_TEENSY`, `NACK`, `PRINT` et `UNKNOWN_MSG_TYPE` restent.
 
 **Messages de la Teensy moteur**, dans les mêmes plages. Leurs ID et leur contenu exact sont dans l'[ADR 0003](adr/0003-motion-protocol.md), en unités SI et en `float` :
