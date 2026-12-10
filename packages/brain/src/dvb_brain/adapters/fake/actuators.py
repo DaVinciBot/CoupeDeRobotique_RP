@@ -40,6 +40,7 @@ class FakeActuators:
         self._waiting: set[str] = set()
         self._released_for_good = False
         self.releases: list[tuple[float, bool]] = []  # (time, final) of each release_all
+        self.commands: list[tuple[str, str]] = []  # (actuator, position) of each command()
 
     async def command(
         self,
@@ -52,6 +53,7 @@ class FakeActuators:
             raise RuntimeError("actuators released for good: no command after the end")
         if actuator_id in self._waiting:
             raise RuntimeError(f"another command of {actuator_id} is still waiting")
+        self.commands.append((actuator_id, position_name))
         failed = self._random.random() < self._failure_rate
         result = ActuatorResult.BLOCKED if failed else ActuatorResult.DONE
         move = _Move(position_name, self._clock.now() + duration, result)

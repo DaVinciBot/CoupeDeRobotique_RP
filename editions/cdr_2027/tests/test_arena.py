@@ -60,7 +60,7 @@ def test_aruco_tags(arena: Arena) -> None:
 def test_thirty_stones_three_per_quarry(arena: Arena) -> None:
     # RJ D.4: 30 stones of 320 x 110 x 110 mm, 3 in each quarry.
     stones = [element for element in arena.elements.values() if element.kind == "stone"]
-    assert len(stones) == len(arena.elements) == 30
+    assert len(stones) == 30
     for stone in stones:
         size = (stone.size.length, stone.size.width, stone.size.height)
         assert size == pytest.approx((0.32, 0.11, 0.11))
@@ -144,6 +144,17 @@ def test_exclusive_areas_are_the_castle(arena: Arena, side: Side) -> None:
         for zone in tagged(arena, tag, side)
     }
     assert {zone.id for zone in arena.zones_of(ZoneKind.EXCLUSIVE_OPPONENT, side)} == castle
+
+
+def test_one_grail_per_side_in_its_throne_room(arena: Arena, side: Side) -> None:
+    # RJ E.2.b: made by the team, bigger than a 60 mm cube, put in the throne room during the
+    # preparation. Its place there is ours: provisional, it must leave the end pose free (ADR 0018).
+    throne_room = only(tagged(arena, "throne_room", side))
+    grails = [element for element in arena.elements.values() if element.kind == "grail"]
+    assert len(grails) == len(arena.elements) - 30 == 2
+    (grail,) = (g for g in grails if arena.contains(throne_room.id, g.pose.position))
+    assert min(grail.size.length, grail.size.width, grail.size.height) > 0.06
+    assert throne_room.polygon.buffer(TOLERANCE).covers(footprint(grail))
 
 
 def test_end_poses_are_in_the_throne_room(arena: Arena, side: Side) -> None:

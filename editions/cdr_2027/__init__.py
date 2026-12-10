@@ -11,7 +11,9 @@ from dvb_brain.app.files import load_file
 from dvb_brain.domain.arena import Arena, parse_arena
 from dvb_brain.domain.match_rules import MatchRules
 from dvb_brain.domain.scoring import Scoring, parse_scoring
+from dvb_brain.services.actions import ActionRegistry
 
+from .actions import ActionSettings, parse_actions, register
 from .rules import Rules
 
 _FOLDER = Path(__file__).parent
@@ -22,9 +24,13 @@ class _Edition:
     id: str
     arena: Arena
     scoring: Scoring
+    actions: ActionSettings
 
     def rules(self) -> MatchRules:
-        return Rules(self.arena)
+        return Rules(self.arena, self.scoring, self.actions)
+
+    def register_actions(self, registry: ActionRegistry) -> None:
+        register(registry, self.arena, self.actions)
 
 
 def load() -> Edition:
@@ -33,4 +39,5 @@ def load() -> Edition:
         id=_FOLDER.name,
         arena=load_file(_FOLDER / "arena.json", parse_arena),
         scoring=load_file(_FOLDER / "scoring.json", parse_scoring),
+        actions=load_file(_FOLDER / "actions.json", parse_actions),
     )

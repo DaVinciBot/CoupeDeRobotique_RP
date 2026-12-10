@@ -124,6 +124,16 @@ class Navigator:
                 break
         return NavResult.ARRIVED
 
+    def path_to(self, start: Vec2, goal: Vec2) -> Path | NoPath:
+        """Return the path from start to goal on the map of now, the opponents left out.
+
+        For the estimate of the return time (TODO 7.4, ADR 0019): an opponent moves, the map and
+        the forbidden zones of the rules stay.
+        """
+        world = self._world.snapshot(self._clock.now())
+        self._planner = self._planner.updated(world)
+        return self._planner.plan(start, goal, (), self._rules.forbidden_zones(self._side, world))
+
     async def push_until_blocked(self, distance: float, deadline: float) -> MotionStatus | None:
         """Push in a straight line, backwards when distance < 0, until both wheels block.
 
@@ -141,6 +151,36 @@ class Navigator:
         # 0: the board limit, a push being bounded by its PUSH_VOLTAGE anyway (ADR 0010)
         max_speed = self._settings.reverse_max_speed if distance < 0.0 else 0.0
         cmd = MoveCommand(MoveKind.PUSH_UNTIL_BLOCKED, distance=distance, max_speed=max_speed)
+        return await self._move(cmd, deadline)
+
+    async def straight(
+        self, distance: float, max_speed: float, deadline: float
+    ) -> MotionStatus | None:
+        """Move in a straight line, backwards when distance < 0, at max_speed at most (m/s).
+
+        For the short moves of an action: an approach, a backing off (ADR 0017). Like every move
+        of the navigator, it starts only while the lidar is alive; the avoidance slows down a
+        GOTO only, so the action chooses a low speed itself (ADR 0015). Backwards, the lidar sees
+        nothing: within reverse_max_distance and reverse_max_speed (ADR 0014). Return the final
+        status, or None at the deadline.
+        """
+        _check_deadline(deadline)
+        if not (math.isfinite(distance) and distance != 0.0):
+            raise ValueError(f"distance must be finite and not 0, got {distance}")
+        if not (math.isfinite(max_speed) and max_speed > 0.0):
+            raise ValueError(f"max_speed must be finite and > 0, got {max_speed}")
+        if distance < 0.0:
+            if distance < -self._settings.reverse_max_distance:
+                raise ValueError(
+                    f"distance must not back up over {self._settings.reverse_max_distance} m, "
+                    f"got {distance}"
+                )
+            if max_speed > self._settings.reverse_max_speed:
+                raise ValueError(
+                    f"max_speed must not exceed {self._settings.reverse_max_speed} m/s backwards, "
+                    f"got {max_speed}"
+                )
+        cmd = MoveCommand(MoveKind.STRAIGHT, distance=distance, max_speed=max_speed)
         return await self._move(cmd, deadline)
 
     async def recalibrate(self, border: Border, max_distance: float, deadline: float) -> NavResult:

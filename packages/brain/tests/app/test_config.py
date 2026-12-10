@@ -9,6 +9,7 @@ import pytest
 from dvb_brain.app.config import parse_robot_config
 from dvb_brain.app.files import load_file
 from dvb_brain.domain.decoding import SchemaError
+from dvb_brain.domain.endgame import EndgameSettings
 from dvb_brain.domain.navmap import NavigationSettings
 from dvb_brain.domain.robot import RobotGeometry
 from dvb_brain.domain.safety_zone import AvoidanceSettings
@@ -41,6 +42,12 @@ def valid_document() -> dict[str, Any]:
             },
         },
         "control": {"max_accel_mps2": 1.5},
+        "endgame": {
+            "speed_mps": 0.4,
+            "angular_speed_dps": 120,
+            "tolerance_mm": 30,
+            "period_s": 0.25,
+        },
         "world": {
             "lidar_tracks_ttl_s": 0.25,
             "remote_ttl_s": 0.5,
@@ -91,6 +98,15 @@ def test_parse_robot_config_gives_the_avoidance_in_si_braking_at_max_accel() -> 
         mask_margin=0.025,
         wait=2.0,
         max_stops=4,
+    )
+
+
+def test_parse_robot_config_gives_the_endgame_in_si_at_max_accel() -> None:
+    config = parse_robot_config(encode(valid_document()))
+
+    # The return is estimated at the MAX_ACCEL setting of the motor board (ADR 0010, 0019)
+    assert config.endgame == EndgameSettings(
+        speed=0.4, accel=1.5, angular_speed=math.radians(120), tolerance=0.03, period=0.25
     )
 
 
@@ -267,4 +283,15 @@ def test_robot_config_gives_the_avoidance_of_the_architecture_and_provisional_va
         "navigation.avoidance.lookahead_mm",
         "navigation.avoidance.slowdown_speed_mps",
         "navigation.avoidance.mask_margin_mm",
+    } <= config.provisional
+
+
+def test_robot_config_gives_a_provisional_endgame() -> None:
+    config = load_file(ROBOT_CONFIG, parse_robot_config)
+
+    assert {
+        "endgame.speed_mps",
+        "endgame.angular_speed_dps",
+        "endgame.tolerance_mm",
+        "endgame.period_s",
     } <= config.provisional

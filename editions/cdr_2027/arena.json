@@ -558,6 +558,20 @@
       "pose": { "x_mm": 1500, "y_mm": 1500, "theta_deg": 90 },
       "size": { "length_mm": 320, "width_mm": 110, "height_mm": 110 },
       "mirror_id": "stone_middle_back_3"
+    },
+    {
+      "id": "blue_grail",
+      "kind": "grail",
+      "pose": { "x_mm": 2960, "y_mm": 1210, "theta_deg": 0 },
+      "size": { "length_mm": 80, "width_mm": 80, "height_mm": 80 },
+      "mirror_id": "yellow_grail"
+    },
+    {
+      "id": "yellow_grail",
+      "kind": "grail",
+      "pose": { "x_mm": 40, "y_mm": 1210, "theta_deg": 180 },
+      "size": { "length_mm": 80, "width_mm": 80, "height_mm": 80 },
+      "mirror_id": "blue_grail"
     }
   ]
 }

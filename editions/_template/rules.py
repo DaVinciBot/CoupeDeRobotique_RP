@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from shapely import Polygon
 
 from dvb_brain.domain.arena import Arena, Side, Zone, ZoneKind
+from dvb_brain.domain.strategy_model import Action
 from dvb_brain.domain.world import WorldSnapshot
 
 
@@ -21,3 +22,9 @@ class Rules:
     def forbidden_zones(self, side: Side, world: WorldSnapshot) -> tuple[Polygon, ...]:
         # Rule of the year: areas closed to the robot by the state of the match (TODO 7.2).
         return ()
+
+    def action_refusal(
+        self, side: Side, action: Action, world: WorldSnapshot, t: float
+    ) -> str | None:
+        # Rules of the year: the article that forbids the action now, None when it is allowed.
+        return None

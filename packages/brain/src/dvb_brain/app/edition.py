@@ -12,14 +12,15 @@ from dvb_brain.domain.arena import Arena
 from dvb_brain.domain.match_rules import MatchRules
 from dvb_brain.domain.scoring import Scoring
 from dvb_brain.domain.symmetry import check_symmetry
+from dvb_brain.services.actions import ActionRegistry
 
 
 @runtime_checkable
 class Edition(Protocol):
-    """Theme of a year: table, scoring table and game rules.
+    """Theme of a year: table, scoring table, game rules and game actions.
 
-    The interface grows with the core (ADR 0006): register_actions comes with the action
-    registry (TODO 7.1), sim_elements with the simulation (TODO 11.1).
+    The interface grows with the core (ADR 0006): sim_elements comes with the simulation
+    (TODO 11.1).
     """
 
     @property
@@ -34,6 +35,10 @@ class Edition(Protocol):
     def scoring(self) -> Scoring: ...
 
     def rules(self) -> MatchRules: ...
+
+    def register_actions(self, registry: ActionRegistry) -> None:
+        """Register the game actions of the edition, next to wait and noop (ADR 0017)."""
+        ...
 
 
 class EditionError(Exception):
