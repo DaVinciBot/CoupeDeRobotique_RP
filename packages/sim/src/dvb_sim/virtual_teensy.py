@@ -7,10 +7,16 @@ Linux only: Windows has no pseudo-terminal, WSL has.
 
 import contextlib
 import select
+import shutil
 import subprocess
+import tempfile
+import time
 from pathlib import Path
 from types import TracebackType
 from typing import IO, Self
+
+from dvb_usb_com.framing import FrameDecoder
+from dvb_usb_com.messages import Message, Print, decode_message
 
 _REPOSITORY = Path(__file__).resolve().parents[4]
 FIRMWARE_DIR = _REPOSITORY / "firmware" / "teensy_motor"
@@ -64,13 +70,20 @@ def build(out_dir: Path) -> Path:
 class VirtualTeensy:
     """The virtual Teensy on a new pseudo-terminal: open `port` as the serial port of the board.
 
-    The program stops with close(), or at the end of a `with` block.
+    `port` is a fixed path, a symbolic link to the pseudo-terminal out of /dev: it stays the same
+    when the cable is plugged again. The program stops with close(), or at the end of a `with`
+    block.
     """
 
     def __init__(self, program: Path) -> None:
+        self._dir = Path(tempfile.mkdtemp(prefix="virtual_teensy_"))
+        self._received = self._dir / "received"
         # stdin stays open: the program stops at its end, even if this process is killed
         self._process = subprocess.Popen(
-            [program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+            [program, self._dir / "port", self._received],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
         )
         commands, output = self._process.stdin, self._process.stdout
         assert commands is not None and output is not None  # opened as pipes
@@ -85,8 +98,18 @@ class VirtualTeensy:
 
     def unplug(self) -> None:
         """Pull the USB cable: the serial port fails, the firmware goes on without heartbeat."""
-        self._commands.write("unplug\n")
-        self._commands.flush()
+        self._command("unplug")
+        self._wait_for_port(plugged=False)
+
+    def replug(self) -> None:
+        """Plug the cable again: a new pseudo-terminal behind the same `port`."""
+        self._command("replug")
+        self._wait_for_port(plugged=True)
+
+    def received(self) -> list[Message | Print]:
+        """Messages the board received from the brain, in order; damaged frames left out."""
+        decoder = FrameDecoder()
+        return [decode_message(message) for message in decoder.feed(self._received.read_bytes())]
 
     def close(self) -> None:
         """Stop the program: it ends with its standard input."""
@@ -98,6 +121,19 @@ class VirtualTeensy:
         except subprocess.TimeoutExpired:
             self._process.kill()
             self._process.wait()
+        shutil.rmtree(self._dir, ignore_errors=True)
+
+    def _command(self, command: str) -> None:
+        self._commands.write(f"{command}\n")
+        self._commands.flush()
+
+    def _wait_for_port(self, *, plugged: bool) -> None:
+        """Wait until the program has run the command: the link is there while plugged."""
+        deadline = time.monotonic() + START_TIMEOUT
+        while Path(self.port).is_symlink() != plugged:
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"the virtual Teensy did not answer within {START_TIMEOUT} s")
+            time.sleep(0.001)
 
     def __enter__(self) -> Self:
         return self

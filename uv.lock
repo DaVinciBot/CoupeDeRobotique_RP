@@ -137,6 +137,12 @@ source = { editable = "packages/net" }
 name = "dvb-sim"
 version = "0.0.0"
 source = { editable = "packages/sim" }
+dependencies = [
+    { name = "dvb-usb-com" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "dvb-usb-com", editable = "packages/usb_com" }]
 
 [[package]]
 name = "dvb-supervisor"

@@ -2,10 +2,14 @@
  * Virtual motor Teensy (TODO 13.5): the firmware of src/main.cpp on a PC,
  * behind a pseudo-terminal, with the simulated wheels of plant.h.
  *
+ * Usage: virtual_teensy LINK RECEIVED
+ * - LINK: fixed path of the serial port, a symbolic link to the pseudo-terminal.
+ * - RECEIVED: file where every byte received from the brain is copied.
  * - stdout: the path of the serial port, then nothing else.
- * - stdin: "unplug" closes the pseudo-terminal, as a pulled USB cable, while
- *   the firmware keeps running; the end of stdin stops the program, so that
- *   it never outlives the process that started it.
+ * - stdin: "unplug" closes the pseudo-terminal and removes the link, as a
+ *   pulled USB cable, while the firmware keeps running; "replug" opens a new
+ *   pseudo-terminal behind the same link; the end of stdin stops the program,
+ *   so that it never outlives the process that started it.
  *
  * Real time with one thread: the timer callback runs at each period, between
  * two calls of loop(). Linux only. Built by dvb_sim.virtual_teensy; see
@@ -58,6 +62,8 @@ uint64_t simulated_us = 0;  // simulated time since start-up
 int slave_fd = -1;
 // messages waiting for the brain, at most: about 5 s of statuses
 const size_t MAX_WAITING = 4000;  // bytes
+std::string link_path;     // fixed path of the serial port
+FILE* received = nullptr;  // copy of the bytes received from the brain
 
 }  // namespace
 
@@ -130,12 +136,36 @@ int open_pseudo_terminal(std::string& path) {
     return master;
 }
 
+// Points the link at a new pseudo-terminal; false on failure
+bool plug() {
+    std::string path;
+    int master = open_pseudo_terminal(path);
+    if (master < 0) {
+        return false;
+    }
+    // the new link replaces the old one in one step (rename)
+    std::string next = link_path + ".new";
+    unlink(next.c_str());
+    if (symlink(path.c_str(), next.c_str()) != 0 ||
+        rename(next.c_str(), link_path.c_str()) != 0) {
+        perror("virtual Teensy: link");
+        close(master);
+        close(slave_fd);
+        slave_fd = -1;
+        return false;
+    }
+    Serial.fd = master;
+    return true;
+}
+
 // A pulled USB cable: the port of the brain fails, the firmware goes on
-// without heartbeat
+// without heartbeat. The link goes too: the number of the pseudo-terminal
+// may be given to another one.
 void unplug() {
     if (Serial.fd < 0) {
         return;
     }
+    unlink(link_path.c_str());
     close(Serial.fd);
     close(slave_fd);
     Serial.fd = -1;
@@ -159,6 +189,10 @@ bool read_commands(std::string& pending) {
         pending.erase(0, end + 1);
         if (command == "unplug") {
             unplug();
+        } else if (command == "replug") {
+            if (Serial.fd < 0 && !plug()) {
+                fprintf(stderr, "virtual Teensy: replug failed\n");
+            }
         } else {
             fprintf(stderr, "virtual Teensy: unknown command '%s'\n",
                     command.c_str());
@@ -172,6 +206,8 @@ void receive() {
     ssize_t size = ::read(Serial.fd, buffer, sizeof(buffer));
     if (size > 0) {
         Serial.input.insert(Serial.input.end(), buffer, buffer + size);
+        fwrite(buffer, 1, (size_t)size, received);
+        fflush(received);
     }
 }
 
@@ -197,7 +233,18 @@ timespec until(Clock::time_point deadline) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc != 3) {
+        fprintf(stderr, "usage: virtual_teensy LINK RECEIVED\n");
+        return 1;
+    }
+    link_path = argv[1];
+    received = fopen(argv[2], "wb");
+    if (received == nullptr) {
+        perror("virtual Teensy: received file");
+        return 1;
+    }
+
     // the firmware turns counts into metres with config.h: other simulated
     // wheels would make the odometry drift without notice
     if (!same(PLANT_TICK_DISTANCE,
@@ -208,12 +255,10 @@ int main() {
         return 1;
     }
 
-    std::string path;
-    Serial.fd = open_pseudo_terminal(path);
-    if (Serial.fd < 0) {
+    if (!plug()) {
         return 1;
     }
-    printf("%s\n", path.c_str());
+    printf("%s\n", link_path.c_str());
     fflush(stdout);
 
     setup();

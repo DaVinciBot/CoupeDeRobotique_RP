@@ -515,7 +515,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 13.5 Teensy virtuelle
 
 - [x] Bibliothèque de contrôle (case 13.1) compilée en `native`, sur un pseudo-terminal (`pty`), avec le vrai protocole (case 12.3) et le watchdog (12.1) : `main.cpp` tel quel sur un faux Arduino, compilé par g++ depuis `dvb_sim.virtual_teensy`, en temps réel, Linux et WSL seulement (ADR 0016).
-- [x] Option « débrancher » : couper le pseudo-terminal à la demande, pour tester la perte du lien (case 15.1). Le firmware continue sans heartbeat ; rebranchement et messages reçus par la carte pour les tests de contrat : décrits dans l'ADR 0016, codés avec 15.1.
+- [x] Option « débrancher » : couper le pseudo-terminal à la demande, pour tester la perte du lien (case 15.1). Le firmware continue sans heartbeat ; rebranchement derrière un chemin fixe (`replug()`) et messages reçus par la carte pour les tests de contrat (`received()`), ajoutés pour 15.1 (ADR 0016).
 
 ### 13.6 Essais sur la vraie Teensy moteur
 

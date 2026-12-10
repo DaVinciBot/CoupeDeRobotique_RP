@@ -260,6 +260,36 @@ def test_unplug_makes_the_serial_port_fail(teensy: VirtualTeensy, link: Link) ->
     teensy.unplug()  # still read, not a broken pipe: the firmware goes on
 
 
+def test_replug_opens_the_same_port_path_on_the_running_firmware(
+    teensy: VirtualTeensy, link: Link
+) -> None:
+    before = link.wait_for(MotionStatus)
+    teensy.unplug()
+    with pytest.raises(OSError):
+        link.collect(1.0)
+
+    teensy.replug()
+
+    with serial.Serial(teensy.port, timeout=0.01) as port:
+        port.reset_input_buffer()
+        after = Link(port).wait_for(MotionStatus)
+    assert after.boot_id == before.boot_id  # not restarted
+
+
+def test_the_board_keeps_the_messages_it_received(teensy: VirtualTeensy, link: Link) -> None:
+    link.heartbeat = False
+    damaged = bytearray(encode_frame(Heartbeat(2).pack()))
+    damaged[-2] ^= 0x01 if damaged[-2] != 0x01 else 0x02  # wrong CRC, never a 0x00
+
+    # one write: the board reads the three frames before it answers the damaged one
+    link.send_bytes(
+        encode_frame(Heartbeat(1).pack()) + bytes(damaged) + encode_frame(straight(3, 0.5).pack())
+    )
+    link.wait_for(Nack, timeout=1.0)
+
+    assert teensy.received() == [Heartbeat(1), straight(3, 0.5)]
+
+
 def test_reset_teensy_stops_the_virtual_board(link: Link) -> None:
     link.wait_for(MotionStatus)
 

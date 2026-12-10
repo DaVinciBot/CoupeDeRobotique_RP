@@ -40,17 +40,18 @@ La traduction des messages par `main.cpp` (`on_move`, préparation du statut…)
 - **Descripteur esclave gardé.** Le programme garde son propre descripteur sur l'esclave. Sans lui, le côté maître échouerait chaque fois que le brain ferme le port.
 - **Personne ne lit.** Au-delà de 4 000 octets en attente (environ 5 s de statuts), une trame est jetée entière : le pseudo-terminal n'est jamais plein, donc aucune trame n'est coupée. pyserial vide l'entrée à l'ouverture du port ; un adaptateur qui ne le ferait pas lirait ces vieux statuts, alors que la vraie carte ne garde rien port fermé.
 
-**Pilotage par l'entrée standard.** Le programme écrit le chemin du port sur sa sortie standard, puis lit des commandes sur son entrée :
+**Pilotage par l'entrée standard.** Le programme reçoit en arguments le chemin du port (le lien symbolique, plus bas) et celui du fichier des octets reçus. Il écrit le chemin du port sur sa sortie standard, puis lit des commandes sur son entrée :
 
-- `unplug` ferme le pseudo-terminal, comme un câble USB arraché : le port du brain passe en erreur (`OSError`, dont `SerialException` hérite), et le firmware continue sans heartbeat, si bien que son chien de garde arrête le robot ;
+- `unplug` ferme le pseudo-terminal et retire le lien, comme un câble USB arraché : le port du brain passe en erreur (`OSError`, dont `SerialException` hérite), et le firmware continue sans heartbeat, si bien que son chien de garde arrête le robot. Le lien part aussi, parce que le numéro du pseudo-terminal fermé peut être redonné à un autre ;
+- `replug` ouvre un nouveau pseudo-terminal derrière le même lien ;
 - la fin de l'entrée arrête le programme, qui ne survit donc jamais au processus qui l'a lancé.
 
 `RESET_TEENSY` arrête aussi le programme : le lien est perdu. Le redémarrage avec un nouveau `boot_id` n'est pas simulé.
 
 **Pour la case 15.1** (décrit ici, codé avec elle). Le banc de tests du `MotionPort` (`tests/ports/test_motion_contract.py`) demande ce que la carte a reçu (`received_stops`, `received_heartbeats`, `received_speeds`) et une façon de couper le lien (`kill_link`).
 
-- **Messages reçus.** Le faux `Stream` copiera les octets reçus dans un fichier passé en argument au programme, et `VirtualTeensy` les décodera avec `FrameDecoder`. `main.cpp` reste intact, et le test lit ce que la carte a vraiment reçu, pas ce que l'adaptateur croit avoir envoyé.
-- **Couper le lien.** `kill_link` sera `unplug()`. Le rebranchement, nécessaire à la reconnexion automatique (15.1, [architecture 11.2](../ARCHITECTURE%20RP%202027.md#112-défaillances)), ouvrira un nouveau pseudo-terminal derrière un lien symbolique de chemin fixe, hors de `/dev` qui demande les droits root : l'adaptateur devra donc accepter un chemin de port donné, en plus de la recherche par numéro de série. `unplug()` ne change pas.
+- **Messages reçus.** Le faux `Stream` copie les octets reçus dans un fichier passé en argument au programme, et `VirtualTeensy.received()` les décode avec `FrameDecoder`. `main.cpp` reste intact, et le test lit ce que la carte a vraiment reçu, pas ce que l'adaptateur croit avoir envoyé.
+- **Couper le lien.** `kill_link` sera `unplug()`. Le rebranchement, nécessaire à la reconnexion automatique (15.1, [architecture 11.2](../ARCHITECTURE%20RP%202027.md#112-défaillances)), ouvre un nouveau pseudo-terminal derrière un lien symbolique de chemin fixe, hors de `/dev` qui demande les droits root (`replug()`) : l'adaptateur doit donc accepter un chemin de port donné, en plus de la recherche par numéro de série.
 - **Heartbeat.** Comme la vraie, la Teensy virtuelle arrête le robot après 200 ms sans heartbeat : le banc en enverra pendant tout le test (le brain le fait à 20 Hz), et `received_heartbeats` comptera à partir d'un instant donné.
 - **Vitesse.** La roue droite fictive plafonne à 0,045 × (12 − 1) ≈ 0,495 m/s, sous les 0,5 m/s des tests de contrat : il faudra baisser leur vitesse pour cette carte, ou attendre les valeurs identifiées.
 
