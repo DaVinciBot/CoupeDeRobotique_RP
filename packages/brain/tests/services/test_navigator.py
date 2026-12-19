@@ -391,12 +391,12 @@ async def test_straight_refuses_a_move_out_of_its_limits(
 
 
 @pytest.mark.parametrize(
-    ("border", "block_after", "expected"),
+    ("border", "start", "contact", "expected"),
     [
         # The odometry says x = 0.13 m at contact: the border says x = rear
-        (Border.X_MIN, 0.12, Pose(0.1, 0.25, 0.0)),
-        # The odometry says y = 0.45 m at contact: the border says y = depth - rear
-        (Border.Y_MAX, 0.2, Pose(0.25, 1.9, -math.pi / 2)),
+        (Border.X_MIN, Pose(0.25, 0.25, 0.0), 0.12, Pose(0.1, 0.25, 0.0)),
+        # The odometry says y = 1.92 m at contact: the border says y = depth - rear
+        (Border.Y_MAX, Pose(0.25, 1.8, 0.0), 0.12, Pose(0.25, 1.9, -math.pi / 2)),
     ],
 )
 async def test_recalibrate_sets_the_pose_given_by_the_border(
@@ -404,37 +404,103 @@ async def test_recalibrate_sets_the_pose_given_by_the_border(
     fake_motion: FakeMotion,
     navigator: Navigator,
     border: Border,
-    block_after: float,
+    start: Pose,
+    contact: float,
     expected: Pose,
 ) -> None:
-    fake_motion.block_after(block_after)
+    await run(clock, fake_motion.reset_pose(start), 0.1)
+    fake_motion.block_pushes_after(contact)
 
-    result = await run(clock, navigator.recalibrate(border, 0.3, DEADLINE))
+    result = await run(clock, navigator.recalibrate(border, 0.05, DEADLINE))
 
     assert result is NavResult.ARRIVED
     assert_pose(last(fake_motion).pose, expected.x, expected.y, expected.theta)
 
 
+async def test_recalibrate_refuses_a_contact_far_from_the_border(
+    clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator
+) -> None:
+    # The rear is 0.15 m from the border: something else stops it after 0.09 m (TODO 8.1)
+    fake_motion.block_pushes_after(0.09)
+
+    result = await run(clock, navigator.recalibrate(Border.X_MIN, 0.05, DEADLINE))
+
+    assert result is NavResult.MOTION_FAULT
+    assert_pose(last(fake_motion).pose, 0.16, 0.25, 0.0)  # the odometry is kept
+
+
 async def test_recalibrate_without_contact_keeps_the_odometry(
     clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator
 ) -> None:
-    result = await run(clock, navigator.recalibrate(Border.X_MIN, 0.1, DEADLINE))
+    result = await run(clock, navigator.recalibrate(Border.X_MIN, 0.05, DEADLINE))
 
     assert result is NavResult.MOTION_FAULT
-    assert_pose(last(fake_motion).pose, 0.15, 0.25, 0.0)
+    # It pushed to the border, 0.15 m away, and max_error beyond: no further
+    assert_pose(last(fake_motion).pose, 0.05, 0.25, 0.0)
 
 
-@pytest.mark.parametrize("max_distance", [-0.1, 0.0, math.nan, 0.31])
-async def test_recalibrate_refuses_a_push_that_is_not_backwards_or_too_long(
-    clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator, max_distance: float
+async def test_recalibrate_does_not_move_when_the_border_is_out_of_reach(
+    clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator
 ) -> None:
-    with pytest.raises(ValueError, match="max_distance"):
-        await run(clock, navigator.recalibrate(Border.X_MIN, max_distance, DEADLINE))
+    # 1.65 m to push: far over reverse_max_distance, the lidar sees nothing behind (ADR 0014)
+    result = await run(clock, navigator.recalibrate(Border.Y_MAX, 0.05, DEADLINE))
+
+    assert result is NavResult.MOTION_FAULT
     assert fake_motion.moves == []
 
 
+async def test_set_pose_sets_the_pose_of_a_robot_that_does_not_move(
+    clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator
+) -> None:
+    result = await run(clock, navigator.set_pose(Pose(1.0, 0.5, 0.3), DEADLINE), 0.2)
+
+    assert result is NavResult.ARRIVED
+    assert_pose(last(fake_motion).pose, 1.0, 0.5, 0.3)
+
+
+async def test_set_pose_waits_for_the_end_of_the_braking_of_a_cancelled_move(
+    clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator
+) -> None:
+    move = asyncio.create_task(navigator.go_to(target(1.25, 0.25), DEADLINE))
+    await clock.advance(0.52)  # between two statuses
+    move.cancel()
+    await clock.advance(0)
+
+    result = await run(clock, navigator.set_pose(Pose(1.0, 0.5, 0.3), DEADLINE), 2.0)
+
+    assert result is NavResult.ARRIVED
+    assert_pose(last(fake_motion).pose, 1.0, 0.5, 0.3)
+
+
+async def test_set_pose_does_not_trust_the_status_from_before_a_cancelled_move(
+    clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator
+) -> None:
+    await clock.advance(0.11)  # the last status, at 0.10 s, says STOPPED
+    move = asyncio.create_task(navigator.go_to(target(1.25, 0.25), DEADLINE))
+    await clock.advance(0.03)  # it moves, and no status has shown it
+    move.cancel()
+    await clock.advance(0)
+    assert last(fake_motion).state is MotionState.STOPPED
+
+    result = await run(clock, navigator.set_pose(Pose(1.0, 0.5, 0.3), DEADLINE), 2.0)
+
+    assert result is NavResult.ARRIVED
+
+
+async def test_set_pose_gives_up_at_the_deadline_on_a_silent_board(
+    clock: FakeClock, fake_motion: FakeMotion, navigator: Navigator
+) -> None:
+    fake_motion.silence()
+
+    result = await run(clock, navigator.set_pose(Pose(1.0, 0.5, 0.3), 1.0), 1.0)
+
+    assert result is NavResult.TIMEOUT
+
+
 @pytest.mark.parametrize("deadline", [math.inf, math.nan])
-@pytest.mark.parametrize("call", ["go_to", "push_until_blocked", "straight", "recalibrate"])
+@pytest.mark.parametrize(
+    "call", ["go_to", "push_until_blocked", "straight", "recalibrate", "set_pose"]
+)
 async def test_a_deadline_that_is_not_finite_is_refused(
     fake_motion: FakeMotion, navigator: Navigator, call: str, deadline: float
 ) -> None:
@@ -447,8 +513,10 @@ async def test_a_deadline_that_is_not_finite_is_refused(
                 await navigator.push_until_blocked(-0.1, deadline)
             case "straight":
                 await navigator.straight(0.1, 0.1, deadline)
+            case "set_pose":
+                await navigator.set_pose(Pose(1.0, 0.5, 0.3), deadline)
             case _:
-                await navigator.recalibrate(Border.X_MIN, 0.1, deadline)
+                await navigator.recalibrate(Border.X_MIN, 0.05, deadline)
     assert fake_motion.moves == []
 
 

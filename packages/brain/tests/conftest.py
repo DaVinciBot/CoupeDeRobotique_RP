@@ -22,6 +22,7 @@ from dvb_brain.adapters.fake.start_switch import FakeStartSwitch
 from dvb_brain.adapters.fake.telemetry import FakeTelemetry
 from dvb_brain.domain.arena import Arena, parse_arena
 from dvb_brain.domain.geometry import Pose
+from dvb_brain.domain.motion import ControlSettings
 from dvb_brain.domain.strategy_model import Strategy, parse_strategy
 from dvb_brain.ports import Ports
 
@@ -58,6 +59,30 @@ def arena() -> Arena:
 @pytest.fixture
 def strategy() -> Strategy:
     return parse_strategy((TEMPLATE / "strategies" / "homologation.strategy.json").read_bytes())
+
+
+@pytest.fixture
+def control_settings() -> ControlSettings:
+    """Settings the board accepts. The fake uses the limits only, its control is ideal."""
+    return ControlSettings(
+        left_speed_kp=1.0,
+        left_speed_ki=1.0,
+        right_speed_kp=1.0,
+        right_speed_ki=1.0,
+        distance_kp=1.0,
+        heading_kp=1.0,
+        max_speed=MAX_SPEED,
+        max_accel=MAX_ACCEL,
+        max_angular_speed=MAX_ANGULAR_SPEED,
+        max_angular_accel=MAX_ANGULAR_ACCEL,
+        position_tolerance=0.002,
+        angle_tolerance=0.01,
+        block_voltage=8.0,
+        block_speed=0.01,
+        block_time=0.5,
+        push_voltage=4.0,
+        loop_period=0.005,
+    )
 
 
 @pytest_asyncio.fixture

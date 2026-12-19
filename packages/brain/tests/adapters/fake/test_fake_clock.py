@@ -248,3 +248,24 @@ async def test_advance_fails_loudly_on_a_task_that_never_blocks() -> None:
     with pytest.raises(RuntimeError, match="never blocks"):
         await clock.advance(0.1)
     assert not task.done()
+
+
+async def test_block_moves_the_time_while_no_task_runs() -> None:
+    clock = FakeClock()
+    woken: list[float] = []
+
+    async def sleeper() -> None:
+        await clock.sleep(0.05)
+        woken.append(clock.now())
+        await clock.sleep(0.05)
+        woken.append(clock.now())
+
+    task = asyncio.create_task(sleeper())
+    await clock.advance(0)
+
+    clock.block(0.2)
+    assert (clock.now(), woken) == (0.2, [])
+    await clock.advance(0.1)
+
+    assert task.done()
+    assert woken == [0.2, 0.25]  # late once, and the time never goes back

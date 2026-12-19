@@ -8,6 +8,7 @@ import asyncio
 import math
 from collections.abc import AsyncIterator
 from contextlib import suppress
+from dataclasses import replace
 
 import pytest
 import pytest_asyncio
@@ -15,7 +16,14 @@ import pytest_asyncio
 from dvb_brain.adapters.fake.clock import FakeClock
 from dvb_brain.adapters.fake.motion import FakeMotion
 from dvb_brain.domain.geometry import Pose, Vec2
-from dvb_brain.domain.motion import MotionState, MotionStatus, MoveCommand, MoveKind, StopMode
+from dvb_brain.domain.motion import (
+    ControlSettings,
+    MotionState,
+    MotionStatus,
+    MoveCommand,
+    MoveKind,
+    StopMode,
+)
 
 # The tasks are checked after advance() instead of awaited: a broken fake fails an assertion
 # instead of hanging the test.
@@ -523,6 +531,7 @@ async def test_a_restart_gives_a_new_boot_id_and_loses_the_pose(
     after = last(motion)
     assert after.boot_id != before.boot_id
     assert (after.move_id, after.state, after.pose) == (0, MotionState.STOPPED, Pose(0, 0, 0))
+    assert not after.configured  # the settings live in the RAM of the board
     assert after.teensy_time == pytest.approx(0.05)
     await clock.advance(3.0)
     assert not move.done()  # the brain sees the new boot_id (SafetyMonitor)
@@ -553,3 +562,82 @@ async def test_the_emergency_stop_stops_the_robot_and_the_board_ignores_moves(
     assert not last(motion).emergency_stop
     assert last(motion).pose.x == pytest.approx(0.75)  # nothing moves without a new MOVE
     again.cancel()
+
+
+async def test_a_board_without_its_settings_ignores_moves(
+    clock: FakeClock, motion: FakeMotion, control_settings: ControlSettings
+) -> None:
+    motion.restart()
+    ignored = asyncio.create_task(motion.move(straight(0.5)))
+    await clock.advance(3.0)
+    assert not ignored.done()
+    ignored.cancel()
+    await clock.advance(0)
+
+    await motion.set_control_params(replace(control_settings, max_speed=0.25, max_accel=0.5))
+    await clock.advance(0.05)
+    assert last(motion).configured
+
+    move = asyncio.create_task(motion.move(straight(1.0)))
+    await clock.advance(2.0)
+    assert last(motion).v == pytest.approx(0.25)  # the limits are the settings received
+    move.cancel()
+
+
+async def test_a_lost_heartbeat_brakes_until_the_next_one(
+    clock: FakeClock, motion: FakeMotion
+) -> None:
+    move = asyncio.create_task(motion.move(straight(1.0)))
+    await clock.advance(1.0)
+
+    motion.lose_heartbeat()
+    await clock.advance(1.0)
+    assert move.result().state is MotionState.STOPPED
+    assert last(motion).heartbeat_lost
+    ignored = asyncio.create_task(motion.move(straight(0.5)))
+    await clock.advance(1.0)
+    assert not ignored.done()
+    ignored.cancel()
+    await clock.advance(0)
+
+    await motion.heartbeat()
+    await clock.advance(0.05)
+    assert not last(motion).heartbeat_lost
+
+
+async def test_a_broken_link_is_in_error_and_publishes_nothing(
+    clock: FakeClock, motion: FakeMotion
+) -> None:
+    await clock.advance(0.05)
+    motion.break_link()
+    waiting = asyncio.create_task(motion.status().wait_next(timeout=0.3))
+    await clock.advance(0.3)
+
+    assert not motion.link_ok()
+    assert waiting.result() is None
+
+
+async def test_pushes_meet_their_contact_whatever_the_moves_before(
+    clock: FakeClock, motion: FakeMotion
+) -> None:
+    motion.block_pushes_after(0.1, 0.2)
+    results: list[tuple[MotionState, float]] = []
+
+    async def run() -> None:
+        for cmd in (straight(0.3), push(-0.3), straight(0.3), push(-0.3), push(-0.1)):
+            start = last(motion).pose.x
+            status = await motion.move(cmd)
+            results.append((status.state, round(status.pose.x - start, 6)))
+
+    await clock.advance(0.05)
+    task = asyncio.create_task(run())
+    await clock.advance(20.0)
+
+    assert task.done()
+    assert results == [
+        (MotionState.ARRIVED, 0.3),
+        (MotionState.BLOCKED, -0.1),
+        (MotionState.ARRIVED, 0.3),
+        (MotionState.BLOCKED, -0.2),
+        (MotionState.ARRIVED, -0.1),  # no contact left
+    ]

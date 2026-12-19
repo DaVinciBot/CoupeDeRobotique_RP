@@ -225,3 +225,18 @@ async def test_sensors_give_what_the_test_sets() -> None:
     sensor.set(True)
 
     assert actuators.sensor("gripper_loaded").get() is True
+
+
+async def test_heartbeats_are_received_and_never_raise_on_a_broken_link() -> None:
+    clock = FakeClock()
+    fake = make(clock)
+    actuators: ActuatorPort = fake
+    await actuators.heartbeat()
+    assert actuators.link_ok()
+
+    fake.break_link()
+    await clock.advance(0.05)
+    await actuators.heartbeat()
+
+    assert not actuators.link_ok()
+    assert fake.heartbeats == [0.0, 0.05]

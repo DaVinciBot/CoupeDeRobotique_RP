@@ -7,6 +7,7 @@ a move, it waits for the way to clear, plans again, and gives up after a few sto
 ADR 0015); it never starts a move while the lidar is mute (section 8.5).
 """
 
+import logging
 import math
 from dataclasses import replace
 from enum import StrEnum, auto
@@ -34,6 +35,8 @@ from dvb_brain.ports.deadline import until
 from dvb_brain.ports.motion import MotionPort
 from dvb_brain.ports.watch import Watch
 from dvb_brain.services.avoidance import AvoidanceStatus, ObstacleStop, StopCause
+
+_log = logging.getLogger("nav.navigator")
 
 # New plans when the robot arrives out of the tolerance of the step: the board says ARRIVED within
 # its own tolerances, so trying again and again would go round in circles (ADR 0014).
@@ -183,38 +186,68 @@ class Navigator:
         cmd = MoveCommand(MoveKind.STRAIGHT, distance=distance, max_speed=max_speed)
         return await self._move(cmd, deadline)
 
-    async def recalibrate(self, border: Border, max_distance: float, deadline: float) -> NavResult:
+    async def recalibrate(self, border: Border, max_error: float, deadline: float) -> NavResult:
         """Push the rear against border, then set the pose it gives (architecture 7.2).
 
-        ARRIVED once the pose is set; MOTION_FAULT without contact within max_distance, or when
-        a move stops; TIMEOUT at the deadline.
+        The lidar sees nothing behind: a contact more than max_error away from where the odometry
+        puts the border is something else, and the pose stays as it was (ADR 0021). ARRIVED once
+        the pose is set; MOTION_FAULT on a contact too early or none, when a move stops, or with
+        the border too far for a push, which goes backwards, reverse_max_distance at most
+        (ADR 0014); TIMEOUT at the deadline.
         """
         _check_deadline(deadline)
-        # Before the turn, not after it: the push goes backwards, short (ADR 0014)
-        if not 0.0 < max_distance <= self._settings.reverse_max_distance:
-            raise ValueError(
-                f"max_distance must be > 0 and at most {self._settings.reverse_max_distance} m, "
-                f"got {max_distance}"
-            )
+        before = await self._still(deadline)
+        if before is None:
+            return NavResult.TIMEOUT
+        distance = self._border_error(border, before.pose) + max_error
+        if distance > self._settings.reverse_max_distance:
+            _log.warning("border_out_of_reach border=%s distance=%.3f", border, distance)
+            return NavResult.MOTION_FAULT
         turn = MoveCommand(MoveKind.ROTATE_TO, theta=border_heading(border))
         turned = await self._move(turn, deadline)
         if turned is None:
             return NavResult.TIMEOUT
         if turned.state is not MotionState.ARRIVED:
             return NavResult.MOTION_FAULT
-        pushed = await self.push_until_blocked(-max_distance, deadline)
+        pushed = await self.push_until_blocked(-distance, deadline)
         if pushed is None:
             return NavResult.TIMEOUT
         if pushed.state is not MotionState.BLOCKED:
+            _log.warning("border_not_found border=%s distance=%.3f", border, distance)
             return NavResult.MOTION_FAULT
         still = await self._still(deadline)  # reset_pose needs a robot that does not move
         if still is None:
             return NavResult.TIMEOUT
-        arena, rear = self._arena, self._geometry.rear
-        pose = calibrated_pose(border, still.pose, arena.width, arena.depth, rear)
-        if await until(self._clock, self._reset_pose(pose), deadline) is None:
-            return NavResult.TIMEOUT
-        return NavResult.ARRIVED
+        error = self._border_error(border, still.pose)
+        if error > max_error:
+            _log.warning("contact_refused border=%s error=%.3f", border, error)
+            return NavResult.MOTION_FAULT
+        _log.info("contact border=%s error=%.3f", border, error)
+        return await self._reset_pose(self._at_border(border, still.pose), deadline)
+
+    async def set_pose(self, pose: Pose, deadline: float) -> NavResult:
+        """Set the pose of a robot put there by hand: ARRIVED, or TIMEOUT at the deadline.
+
+        Waits for a new status of a robot that does not move: after a cancelled move, the last
+        one may still say STOPPED while the robot brakes (ADR 0011).
+        """
+        _check_deadline(deadline)
+        statuses = self._motion.status()
+        while True:
+            status = await statuses.wait_next(deadline - self._clock.now())
+            if status is None:
+                return NavResult.TIMEOUT
+            if status.state is not MotionState.MOVING:
+                return await self._reset_pose(pose, deadline)
+
+    def _at_border(self, border: Border, pose: Pose) -> Pose:
+        """Return the pose of the robot with its rear against border, at the place of pose."""
+        arena = self._arena
+        return calibrated_pose(border, pose, arena.width, arena.depth, self._geometry.rear)
+
+    def _border_error(self, border: Border, pose: Pose) -> float:
+        """Return how far pose is from the contact with border, in m."""
+        return (self._at_border(border, pose).position - pose.position).norm()
 
     def _moves(self, pose: Pose, target: Move) -> tuple[MoveCommand, ...] | None:
         """Return the moves from pose to target, or None when there is no path."""
@@ -300,9 +333,12 @@ class Navigator:
             lambda status: status.state is not MotionState.MOVING, deadline - self._clock.now()
         )
 
-    async def _reset_pose(self, pose: Pose) -> bool:
-        await self._motion.reset_pose(pose)
-        return True  # until gives None at the deadline only
+    async def _reset_pose(self, pose: Pose, deadline: float) -> NavResult:
+        async def reset() -> NavResult:
+            await self._motion.reset_pose(pose)
+            return NavResult.ARRIVED
+
+        return await until(self._clock, reset(), deadline) or NavResult.TIMEOUT
 
 
 def _check_deadline(deadline: float) -> None:

@@ -245,7 +245,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [x] Attentes bornées sur la `Clock` par `until` (`ports/deadline.py`), tiré de `Watch._next`, jamais par `asyncio.timeout` ni `asyncio.wait_for`, que `FakeClock` ne fait pas avancer (ADR 0010, ADR 0014).
 - [x] Cible absolue conservée lors d'une replanification ; pose lue dans le `MotionPort`, une fois le robot immobile (ADR 0014).
 - [x] Planification par `Planner.plan` avec les pistes adverses du `WorldSnapshot` et `MatchRules.forbidden_zones(side, world)` ; `Planner.updated(world)` avant chaque planification (ADR 0013).
-- [x] `push_until_blocked(distance, deadline)`, distance signée, recul court et lent, et `recalibrate(border, max_distance, deadline)` par l'arrière : `RESET_POSE` avec la coordonnée et l'angle de la bordure, l'autre coordonnée gardée (architecture 7.2) ; statut autre que `MOVING` attendu avant `reset_pose` (ADR 0010, ADR 0014).
+- [x] `push_until_blocked(distance, deadline)`, distance signée, recul court et lent, et `recalibrate(border, max_error, deadline)` par l'arrière : `RESET_POSE` avec la coordonnée et l'angle de la bordure, l'autre coordonnée gardée (architecture 7.2) ; statut autre que `MOVING` attendu avant `reset_pose` (ADR 0010, ADR 0014) ; pose contrôlée au contact (ADR 0021).
 - [x] Tests avec `FakeMotion` et `FakeClock`.
 
 ---
@@ -330,27 +330,27 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 ### 8.1 `MatchManager` — `services/match_manager.py`
 
-- [ ] `INIT` : attente des liens, vérification du profil `match` et de l'absence de ressource simulée (4.5).
-- [ ] `INIT` : envoi des 17 réglages d'asservissement (5.6) à la Teensy moteur, un `SET_CONTROL_PARAMS` par réglage, puis attente de `MotionStatus.configured` ; méthode du `MotionPort` à ajouter (ADR 0003, ADR 0010) (attend 12.1). `MAX_ACCEL` vaut `control.max_accel_mps2`, la décélération que suppose la zone de sécurité (ADR 0015).
-- [ ] `CALIBRATING` : recalage contre deux bordures puis `RESET_POSE`, objectif < 30 s (préparation de 3 min, RG H.1) ; robot entièrement dans la salle du trône ensuite (RJ D.3.b). Un nouveau `CALIBRATE` recommence un recalage raté (ADR 0007).
-- [ ] Recalage par `Navigator.recalibrate` (ADR 0014) : d'abord un `RESET_POSE` à la pose de départ approchée, `ROTATE_TO` visant un cap absolu ; à trancher, vérifier que la pose au contact est proche de la bordure visée avant de la garder, un contact contre autre chose (rien n'est vu derrière) faussant la pose.
-- [ ] `ARMED` : tirette en place exigée, seul le front « retirée » compte (anti-rebond dans l'adaptateur, 15.3).
-- [ ] `RUNNING` : `MatchClock` créée au front (ADR 0010), envoi du départ au calcul déporté (× 3), lancement de l'exécuteur et de la fin de match : `Endgame.run(executor.run(match), match)`, `END_BUDGET` quand `returning` passe à vrai (ADR 0019). `end_reserve_s` doit couvrir `hard_stop_margin_s` : la fin de match vise la fin du match, le minuteur coupe un peu avant.
-- [ ] Minuteur de fin indépendant de la stratégie : à 100 s moins `hard_stop_margin_s`, `stop(URGENT)`, `release_all(final=True)`, plus aucune commande (RG H.3 ; −50 pts si le robot bouge encore, RG H.4).
+- [x] `INIT` : attente des liens, vérification du profil `match` et de l'absence de ressource simulée ou désactivée, sauf le calcul déporté (4.5, ADR 0021).
+- [ ] `INIT` : envoi des 17 réglages d'asservissement (5.6) à la Teensy moteur, un `SET_CONTROL_PARAMS` par réglage, puis attente de `MotionStatus.configured` (ADR 0003, ADR 0010) : fait et testé sur le faux matériel par `MotionPort.set_control_params`, renvoyés tant que `configured` ne vient pas (ADR 0021). Restent les 17 valeurs dans `config/robot.json` (9.1) et l'adaptateur réel (15.1). `MAX_ACCEL` vaut `control.max_accel_mps2`, la décélération que suppose la zone de sécurité (ADR 0015).
+- [x] `CALIBRATING` : recalage contre deux bordures puis `RESET_POSE`, objectif < 30 s (préparation de 3 min, RG H.1) ; robot entièrement dans la salle du trône ensuite (RJ D.3.b). Un nouveau `CALIBRATE` recommence un recalage raté (ADR 0007), et arrête un recalage en cours. Parcours dans `calibration.json` de l'édition (ADR 0021) ; 12,8 s sur le faux matériel, à mesurer sur le robot (21.1).
+- [x] Recalage par `Navigator.recalibrate` (ADR 0014) : d'abord un `RESET_POSE` à la pose de départ approchée, `ROTATE_TO` visant un cap absolu ; un contact à plus de `calibration.max_error_mm` de la bordure visée est refusé et la pose n'est pas touchée, un contact contre autre chose (rien n'est vu derrière) faussant la pose (ADR 0021).
+- [x] `ARMED` : tirette en place exigée, seul le front « retirée » compte (anti-rebond dans l'adaptateur, 15.3). BAU toléré, sauf à la tirette (RG H.1, ADR 0021).
+- [x] `RUNNING` : `MatchClock` créée au front (ADR 0010), envoi du départ au calcul déporté (× 3), lancement de l'exécuteur et de la fin de match : `Endgame.run(executor.run(match), match)`, `END_BUDGET` quand `returning` passe à vrai (ADR 0019). `end_reserve_s` doit couvrir `hard_stop_margin_s` : la fin de match vise la fin du match, le minuteur coupe un peu avant.
+- [x] Minuteur de fin indépendant de la stratégie : à 100 s moins `hard_stop_margin_s`, `stop(URGENT)`, `release_all(final=True)`, plus aucune commande (RG H.3 ; −50 pts si le robot bouge encore, RG H.4).
 
 ### 8.2 `SafetyMonitor` — `services/safety.py`
 
-- [ ] Première tâche du `TaskGroup` (5.3), heartbeat 20 Hz vers la Teensy moteur par `MotionPort.heartbeat()`, maintenu après `stop(URGENT)` (ADR 0010).
-- [ ] Surveillance : statut absent depuis 300 ms, `boot_id` changé, port série en erreur, BAU, heartbeat perdu vu par la Teensy (`heartbeat_lost`), boucle asyncio en retard de plus de 100 ms.
-- [ ] Réaction unique : `stop(URGENT)`, `release_all(final=True)` (ADR 0011), `FAULT(reason)` ; jamais de relance automatique d'un match.
-- [ ] `run_brain` avec `finally` qui tente `stop(URGENT)` et `release_all(final=True)` même si les ports sont morts.
-- [ ] `SIGTERM` et `SIGINT` → même arrêt propre.
-- [ ] Tests : exception dans une action, Teensy muette, BAU → `FAULT` et `stop` appelé.
+- [x] Première tâche du `TaskGroup` (5.3), heartbeat 20 Hz vers la Teensy moteur par `MotionPort.heartbeat()`, maintenu après `stop(URGENT)` (ADR 0010).
+- [x] Surveillance : statut absent depuis 300 ms, `boot_id` changé, port série en erreur, BAU, heartbeat perdu vu par la Teensy (`heartbeat_lost`), boucle asyncio en retard de plus de 100 ms.
+- [x] Réaction unique : `stop(URGENT)`, `release_all(final=True)` (ADR 0011), `FAULT(reason)` ; jamais de relance automatique d'un match.
+- [x] `run_brain` avec `finally` qui tente `stop(URGENT)` et `release_all(final=True)` même si les ports sont morts.
+- [x] `SIGTERM` et `SIGINT` → même arrêt propre.
+- [x] Tests : exception dans une action, Teensy muette, BAU → `FAULT` et `stop` appelé. Match 2027 complet joué des deux côtés (`editions/cdr_2027/tests/test_match.py`).
 
 ### 8.3 Vérifications avant d'armer
 
-- [ ] Checks : Teensy moteur, actionneurs, lidar frais, pose recalée, côté choisi, stratégie valide pour ce côté, tirette en place, V_bat du statut au-dessus du seuil, aucune ressource simulée. En profil `match`, refus si le statut signale un capteur absent (`vbat_missing`, `estop_sensor_missing`, ADR 0003).
-- [ ] Refus d'armer si un check échoue, raison en clair.
+- [x] Checks : Teensy moteur, actionneurs, lidar frais, pose recalée, côté choisi, stratégie valide pour ce côté, tirette en place, V_bat du statut au-dessus du seuil, aucune ressource simulée. En profil `match`, refus si le statut signale un capteur absent (`vbat_missing`, `estop_sensor_missing`, ADR 0003).
+- [x] Refus d'armer si un check échoue, raison en clair.
 
 ---
 
@@ -358,7 +358,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 ### 9.1 Configuration — `app/config.py`, `config/robot.json`
 
-- [ ] Schéma msgspec (5.6), qui étend celui de la case 4 (section `world`) : `edition`, `profile`, géométrie du robot (rayon, empreinte, position et hauteur du lidar), numéros de série des Teensy, navigation, évitement, durées de vie, asservissement, actionneurs, réel / simulé / désactivé par sous-système. Décodé vers des dataclasses SI de `domain/`, que reçoivent les services (ADR 0008).
+- [ ] Schéma msgspec (5.6), qui étend celui de la case 4 (section `world`) : `edition`, `profile`, géométrie du robot (rayon, empreinte, position et hauteur du lidar), numéros de série des Teensy, navigation, évitement, durées de vie, asservissement (les 17 champs de `ControlSettings`), actionneurs, réel / simulé / désactivé par sous-système (`Hardware`, ADR 0021). Décodé vers des dataclasses SI de `domain/`, que reçoivent les services (ADR 0008).
 - [ ] Chargement au lancement, jamais à l'import.
 - [ ] Validations croisées : profil `match` ⇒ tout réel sauf le calcul déporté, évitement actif.
 - [ ] Hauteur de chaque position nommée d'actionneur, déclarée dans la config (l'angle d'un servo ne la donne pas) : au-dessus de la hauteur max de `config/match.json` (RG F.3), la config est refusée ; une hauteur inconnue est marquée et refusée en profil `match` (ADR 0011).
@@ -370,7 +370,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 9.2 Composition — `app/main.py`
 
 - [ ] `build_ports(cfg) -> Ports` selon le profil (`match`, `test`, `sim`, `replay`) : seul endroit qui sait quel adaptateur est branché. Les adaptateurs réels s'y ajoutent avec la section 15.
-- [ ] `run_brain(ports, cfg)` avec `asyncio.TaskGroup`.
+- [ ] Services construits depuis la config, puis `run_brain(ports, safety, match, services)`, écrite en 8.2 (ADR 0021) : `services` reçoit les boucles des adaptateurs, l'évitement, la tâche qui remplit le `WorldModel` et la télémétrie.
 - [ ] Tâche qui remplit le `WorldModel` depuis les ports : statuts de `MotionPort.status()` datés sur la `Clock` du brain, pistes du lidar, observations du calcul déporté (ADR 0012).
 - [ ] `Avoidance.run()` lancée dans le `TaskGroup` avec la tâche qui copie les pistes dans le `WorldModel`, et `avoidance.status()` passé au `Navigator` (ADR 0015).
 - [ ] Édition chargée au lancement par `load_edition(cfg.edition)`, ses actions enregistrées : `ActionRegistry()`, `edition.register_actions(registry)`, `check_strategy(..., action_types=registry.types())` ; les services reçoivent ses morceaux, jamais l'`Edition` (ADR 0006, ADR 0017).
@@ -397,6 +397,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] `packages/common_msgs` : messages msgspec (msgpack) avec `source`, `seq`, `t_ms` (5.2).
 - [ ] `zmq.asyncio` PUB/SUB sur `ipc://` pour les flux continus (dernière valeur seulement), REQ/REP pour les commandes du superviseur.
 - [ ] Heartbeat de chaque processus toutes les 100 ms.
+- [ ] Commandes « Recaler », « Armer » et « Désarmer » vers `MatchManager.request`, qui rend la raison d'un refus ; `MatchManager.status()` publié (ADR 0021).
 - [ ] Le brain publie odométrie (historique daté), état du match et télémétrie.
 - [ ] Tests d'intégration : deux processus sur le bus, perte d'un éditeur détectée.
 
@@ -545,6 +546,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 15.2 Teensy actionneurs — `adapters/teensy/actuators.py`
 
 - [ ] Commandes par nom traduites via `robot.json` (positions nommées, vitesses, limites).
+- [ ] `link_ok()` faux quand la carte ne répond plus, même port ouvert : sinon le robot s'arme sans ses actionneurs (8.3, ADR 0021).
 - [ ] Hauteur (RG F.3) : le port ne reçoit ni pose ni zone ; positions nommées au-dessus de 350 mm refusées au chargement de la config (9.1), règle selon la zone dans `MatchRules` (7.2), avant l'appel (ADR 0011).
 - [ ] Mode réglage : position libre puis « enregistrer comme `<nom>` » dans la config.
 
@@ -588,7 +590,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ## 17. Calcul déporté — `packages/net`
 
 - [ ] Réception UDP broadcast des observations ArUco datées, rejet des paquets trop vieux ou désordonnés (`seq`).
-- [ ] Envoi UDP : couleur, départ du match (× 3), pose estimée à 10 Hz.
+- [ ] Envoi UDP : couleur, départ du match (× 3), pose estimée à 10 Hz. Le `MatchManager` envoie déjà le départ (`MatchStarted`) ; aucune case n'envoie encore la couleur (`SideChosen`) ni la pose.
 - [ ] Publication sur le bus.
 - [ ] Observations → `WorldModel.mark_element(..., REMOTE)` : quel tag sur quel élément, une fois le format validé (ADR 0012).
 - [ ] chrony sur la Pi, serveur NTP pour le calcul déporté.
@@ -713,6 +715,11 @@ Chaque point bloque les cases indiquées.
 | Graal : taille (cube de 80 mm provisoire ; plus de 60 mm, RJ E.2.b, et moins de 86 mm pour que la pose de fin reste libre), place (coin de la salle du trône contre la bordure du fond), et ordre recalage puis Graal, car le recalage arrière toucherait le Graal (ADR 0018) | 2.4, 7.2, 8.1 |
 | Lecture du règlement 2027 par les garde-fous (ADR 0018) : « sans détruire uniquement le château adverse » (RJ E.1.b) lu comme « jamais une pierre de rempart adverse » ; pierre stockée = pierre posée par nous dans la cour, centre hors des remparts ; hauteur au-dessus de 350 mm contrôlée au centre du robot. À faire confirmer (FAQ) et valider avec la méca | 7.2 |
 | Fin de match (ADR 0019) : réglages provisoires de la section `endgame` de `config/robot.json` (0,5 m/s, 180 °/s, tolérance 20 mm, période 0,5 s), positions rentrées des actionneurs, qui ne reprennent rien de ce qui vient d'être lâché, pose de fin avec l'empreinte réelle du robot, qui n'est pas un disque. Règlement : les pierres portées, lâchées à l'arrivée dans la salle du trône, sont dans la cour ; comptent-elles parmi les 3 pierres stockées (RJ E.1.b) ? À faire confirmer (FAQ) | 7.4, 9.1, 21.1 |
+| Réglages provisoires du match et du recalage dans `config/robot.json` (ADR 0021) : marge d'arrêt `match.hard_stop_margin_s` (0,5 s), face à la durée réelle d'un `stop(URGENT)` lancé à pleine vitesse ; seuil de batterie `match.vbat_min_v` (14,8 V) ; vitesse du recalage (0,3 m/s) et erreur admise au contact (50 mm), face à la précision de la pose à la main ; `PUSH_VOLTAGE` | 8.1, 8.3, 21.1 |
+| Ordre de la préparation : recalage, puis Graal et PAMI. Le recalage contre la bordure côté public passe dans notre écurie, où les PAMI sont déposés (RJ E.4.b) ; approche à revoir avec la vraie largeur du robot (ADR 0021) | 8.1, 21.1 |
+| Pire retard de la boucle asyncio sur la Pi, en match et avec tous les processus, face au seuil de 0,1 s (`safety.max_loop_lag_s`) : au-dessus, le robot passe en `FAULT` (ADR 0021) | 8.2, 21.1 |
+| BAU pressé puis relâché robot armé (ADR 0021) : état des actionneurs au retour de la puissance, odométrie toujours juste si le robot a été poussé, aucun mouvement avant la tirette | 8.1, 8.2, 14 |
+| Réglages envoyés à une Teensy qui en a déjà (brain relancé) : `configured` est déjà vrai et ne prouve pas que les nouveaux sont arrivés (ADR 0021) | 8.1, 12.1 |
 | GPIO, pull-up et niveau logique de la tirette | 15.3 |
 | Câblage du BAU conforme à R1, R2 et R8 du document d'asservissement | 13.3, 8.2 |
 | Variante ROS 2 et pilote du TiM561, résolution angulaire réelle | 11.3, 16.1 |

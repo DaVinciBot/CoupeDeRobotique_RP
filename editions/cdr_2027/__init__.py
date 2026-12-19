@@ -8,7 +8,8 @@ from pathlib import Path
 
 from dvb_brain.app.edition import Edition
 from dvb_brain.app.files import load_file
-from dvb_brain.domain.arena import Arena, parse_arena
+from dvb_brain.domain.arena import Arena, Side, parse_arena
+from dvb_brain.domain.calibration import BorderContact, CalibrationPath, parse_calibration
 from dvb_brain.domain.match_rules import MatchRules
 from dvb_brain.domain.scoring import Scoring, parse_scoring
 from dvb_brain.services.actions import ActionRegistry
@@ -25,12 +26,16 @@ class _Edition:
     arena: Arena
     scoring: Scoring
     actions: ActionSettings
+    calibration_path: CalibrationPath
 
     def rules(self) -> MatchRules:
         return Rules(self.arena, self.scoring, self.actions)
 
     def register_actions(self, registry: ActionRegistry) -> None:
         register(registry, self.arena, self.actions)
+
+    def calibration(self, side: Side) -> tuple[BorderContact, ...]:
+        return self.calibration_path.contacts_of(side, self.arena.width)
 
 
 def load() -> Edition:
@@ -40,4 +45,5 @@ def load() -> Edition:
         arena=load_file(_FOLDER / "arena.json", parse_arena),
         scoring=load_file(_FOLDER / "scoring.json", parse_scoring),
         actions=load_file(_FOLDER / "actions.json", parse_actions),
+        calibration_path=load_file(_FOLDER / "calibration.json", parse_calibration),
     )

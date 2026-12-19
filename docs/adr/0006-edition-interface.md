@@ -1,6 +1,6 @@
 # ADR 0006 — Interface `Edition` et chargement d'une édition
 
-- **Statut** : proposé ; amendé par l'[ADR 0014](0014-motion-plan-navigator.md) (`MatchRules.forbidden_zones(side, world)` prend le côté), l'[ADR 0017](0017-actions-and-strategy-executor.md) (`Edition.register_actions`) et l'[ADR 0018](0018-rules-2027.md) (`MatchRules.action_refusal` remplace `is_action_allowed`)
+- **Statut** : proposé ; amendé par l'[ADR 0014](0014-motion-plan-navigator.md) (`MatchRules.forbidden_zones(side, world)` prend le côté), l'[ADR 0017](0017-actions-and-strategy-executor.md) (`Edition.register_actions`) et l'[ADR 0018](0018-rules-2027.md) (`MatchRules.action_refusal` remplace `is_action_allowed`) ; complété par l'[ADR 0021](0021-match-and-safety.md) (`Edition.calibration`)
 - **Date** : 2026-11-13
 - **Cases** : [TODO 2.7](../TODO.md#27-interface-edition)
 

@@ -11,7 +11,14 @@ import math
 from dataclasses import dataclass, replace
 
 from dvb_brain.domain.geometry import Pose, Vec2, normalize_angle, shortest_rotation
-from dvb_brain.domain.motion import MotionState, MotionStatus, MoveCommand, MoveKind, StopMode
+from dvb_brain.domain.motion import (
+    ControlSettings,
+    MotionState,
+    MotionStatus,
+    MoveCommand,
+    MoveKind,
+    StopMode,
+)
 from dvb_brain.ports.clock import Clock
 from dvb_brain.ports.watch import Watch
 
@@ -142,7 +149,7 @@ class FakeMotion:
         clock: Clock,
         *,
         pose: Pose,
-        max_speed: float,  # m/s, board settings received at start-up (ADR 0003)
+        max_speed: float,  # m/s, board settings already received (ADR 0003), until a restart
         max_accel: float,  # m/s², also the deceleration of stop(SMOOTH)
         max_angular_speed: float,  # rad/s
         max_angular_accel: float,  # rad/s²
@@ -161,6 +168,7 @@ class FakeMotion:
         self._boot_id = 1
         self._boot_time = clock.now()
         self._board_move_id = 0
+        self._configured = True
         self._rest = _Kinematics(pose, 0.0, 0.0, MotionState.STOPPED)
         self._run: _Run | None = None
         # The port
@@ -172,8 +180,11 @@ class FakeMotion:
         self._urgent = False
         # Failures injected by the test
         self._silent = False
+        self._link_ok = True
         self._emergency_stop = False
+        self._heartbeat_lost = False
         self._block_after: float | None = None
+        self._contacts: list[float] = []
         self._misses = 0
         self._miss = Pose(0.0, 0.0, 0.0)
         # What the board received
@@ -181,6 +192,7 @@ class FakeMotion:
         self.stops: list[tuple[float, StopMode]] = []
         self.moves: list[MoveCommand] = []  # one per move(); a set_max_speed resend not counted
         self.speed_changes: list[float] = []  # max_speed of each GOTO sent again
+        self.control_params: list[ControlSettings] = []
 
     # Motion port
 
@@ -233,6 +245,8 @@ class FakeMotion:
 
     async def heartbeat(self) -> None:
         self.heartbeats.append(self._clock.now())
+        if not self._silent:
+            self._heartbeat_lost = False
 
     async def reset_pose(self, pose: Pose) -> None:
         if self._urgent:
@@ -252,11 +266,20 @@ class FakeMotion:
         finally:
             self._reset = None
 
+    async def set_control_params(self, settings: ControlSettings) -> None:
+        self.control_params.append(settings)
+        if not self._silent:
+            self._max_speed = settings.max_speed
+            self._max_accel = settings.max_accel
+            self._max_angular_speed = settings.max_angular_speed
+            self._max_angular_accel = settings.max_angular_accel
+            self._configured = True
+
     def status(self) -> Watch[MotionStatus]:
         return self._status
 
     def link_ok(self) -> bool:
-        return True  # a silent board keeps its port open
+        return self._link_ok  # a silent board keeps its port open
 
     # The board
 
@@ -272,6 +295,10 @@ class FakeMotion:
         """Make the next translation end BLOCKED after distance m."""
         self._block_after = distance
 
+    def block_pushes_after(self, *distances: float) -> None:
+        """Make each of the next pushes meet its contact after its distance, in m."""
+        self._contacts = list(distances)
+
     def miss_next_gotos(self, count: int, offset: Vec2, angle: float = 0.0) -> None:
         """Make the next count GOTOs end off their target by offset, and off their heading.
 
@@ -284,9 +311,25 @@ class FakeMotion:
         """The board stops answering: no status any more, every command is lost."""
         self._silent = True
 
-    def restart(self) -> None:
-        """The board restarts: new boot_id, pose and move lost."""
+    def break_link(self) -> None:
+        """The port is in error, as with the cable pulled out: nothing goes through any more."""
+        self._link_ok = False
+        self._silent = True
+
+    def restore_link(self) -> None:
+        """The port opens again; the board kept running, with its settings and its pose."""
+        self._link_ok = True
         self._silent = False
+
+    def lose_heartbeat(self) -> None:
+        """The board went 200 ms without a heartbeat: it brakes, and ignores MOVE until one."""
+        self._heartbeat_lost = True
+        self._brake()
+
+    def restart(self) -> None:
+        """The board restarts: new boot_id, settings, pose and move lost."""
+        self._silent = False
+        self._configured = False
         self._boot_id += 1
         self._boot_time = self._clock.now()
         self._board_move_id = 0
@@ -325,9 +368,10 @@ class FakeMotion:
             teensy_time=self._clock.now() - self._boot_time,
             boot_id=self._boot_id,
             heartbeat=len(self.heartbeats),
-            configured=True,
+            configured=self._configured,
             emergency_stop=self._emergency_stop,
-            heartbeat_lost=False,  # no watchdog here: the virtual Teensy has it (ADR 0011)
+            # No watchdog here, the virtual Teensy has it (ADR 0011): only lose_heartbeat()
+            heartbeat_lost=self._heartbeat_lost,
             vbat_missing=False,
             estop_sensor_missing=False,
             trace_running=False,
@@ -351,7 +395,8 @@ class FakeMotion:
         return speed, accel
 
     def _start(self, move_id: int, cmd: MoveCommand) -> None:
-        if self._emergency_stop or not _valid(cmd):  # ignored: move_id does not change
+        ready = self._configured and not (self._heartbeat_lost or self._emergency_stop)
+        if not ready or not _valid(cmd):  # ignored: move_id does not change
             return
         now, pose = self._clock.now(), self._update().pose
         # Still braking after a cancelled move: the new one starts once the robot is still.
@@ -367,7 +412,11 @@ class FakeMotion:
                 segments = (self._rotation(pose, now, cmd.theta),)
             case MoveKind.ROTATE_TO:
                 segments = (self._rotation(pose, now, shortest_rotation(pose.theta, cmd.theta)),)
-            case MoveKind.STRAIGHT | MoveKind.PUSH_UNTIL_BLOCKED:
+            case MoveKind.STRAIGHT:
+                segments = (self._translation(pose, now, cmd.distance, speed, accel),)
+            case MoveKind.PUSH_UNTIL_BLOCKED:
+                if self._contacts:
+                    self._block_after = self._contacts.pop(0)
                 segments = (self._translation(pose, now, cmd.distance, speed, accel),)
             case MoveKind.GOTO:
                 if self._misses > 0:

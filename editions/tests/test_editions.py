@@ -6,7 +6,7 @@ An edition copied from _template is checked here without writing a test.
 from pathlib import Path
 
 import pytest
-from shapely import Polygon, box
+from shapely import Point, Polygon, box
 
 from dvb_brain.app.edition import Edition, load_edition
 from dvb_brain.app.files import load_file
@@ -101,6 +101,20 @@ def test_forbidden_zones_are_areas_on_the_table(edition: Edition, side: Side) ->
     for polygon in edition.rules().forbidden_zones(side, world):
         assert polygon.is_valid and polygon.area > 0.0
         assert table.covers(polygon)
+
+
+def test_the_calibration_gives_x_and_y_from_points_of_the_table(
+    edition: Edition, side: Side
+) -> None:
+    # Architecture 7.2: two perpendicular borders, one for each coordinate (ADR 0021)
+    contacts = edition.calibration(side)
+    if not contacts:
+        pytest.skip(f"{edition.id}: no contact yet")
+    table = box(0.0, 0.0, edition.arena.width, edition.arena.depth)
+
+    assert {contact.border.value[0] for contact in contacts} == {"x", "y"}
+    for contact in contacts:
+        assert table.contains(Point(contact.approach.x, contact.approach.y)), contact.border
 
 
 def test_homologation_leaves_the_start_zone_does_an_action_and_ends(

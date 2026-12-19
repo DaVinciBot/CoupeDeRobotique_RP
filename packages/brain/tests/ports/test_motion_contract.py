@@ -16,7 +16,14 @@ import pytest_asyncio
 from dvb_brain.adapters.fake.clock import FakeClock
 from dvb_brain.adapters.fake.motion import FakeMotion
 from dvb_brain.domain.geometry import Pose, angle_diff
-from dvb_brain.domain.motion import MotionState, MotionStatus, MoveCommand, MoveKind, StopMode
+from dvb_brain.domain.motion import (
+    ControlSettings,
+    MotionState,
+    MotionStatus,
+    MoveCommand,
+    MoveKind,
+    StopMode,
+)
 from dvb_brain.ports.motion import MotionPort
 
 # The tasks are checked after advance() instead of awaited: a broken port fails an assertion
@@ -25,6 +32,26 @@ pytestmark = pytest.mark.asyncio
 
 START = Pose(0.5, 0.5, 0.0)
 MAX_ACCEL = 1.0  # m/s², board setting: also the deceleration of a smooth stop
+# Any values the board accepts: they only have to arrive
+SETTINGS = ControlSettings(
+    left_speed_kp=1.0,
+    left_speed_ki=2.0,
+    right_speed_kp=3.0,
+    right_speed_ki=4.0,
+    distance_kp=5.0,
+    heading_kp=6.0,
+    max_speed=0.7,
+    max_accel=0.8,
+    max_angular_speed=0.9,
+    max_angular_accel=1.1,
+    position_tolerance=0.002,
+    angle_tolerance=0.01,
+    block_voltage=8.0,
+    block_speed=0.01,
+    block_time=0.5,
+    push_voltage=4.0,
+    loop_period=0.005,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +62,7 @@ class MotionHarness:
     received_stops: Callable[[], list[StopMode]]  # what the board received
     received_heartbeats: Callable[[], int]
     received_speeds: Callable[[], list[float]]  # max_speed of each GOTO sent again
+    received_settings: Callable[[], list[ControlSettings]]
     start: Pose
     max_accel: float  # m/s², the MAX_ACCEL setting of the board (ADR 0003)
 
@@ -60,6 +88,7 @@ async def harness() -> AsyncIterator[MotionHarness]:
         received_stops=lambda: [mode for _, mode in fake.stops],
         received_heartbeats=lambda: len(fake.heartbeats),
         received_speeds=lambda: list(fake.speed_changes),
+        received_settings=lambda: list(fake.control_params),
         start=START,
         max_accel=MAX_ACCEL,
     )
@@ -399,3 +428,17 @@ async def test_set_max_speed_refuses_a_speed_the_board_would_not_apply(
         await harness.port.set_max_speed(max_speed)
     task.cancel()
     await harness.advance(0)
+
+
+async def test_set_control_params_returns_without_waiting(harness: MotionHarness) -> None:
+    await assert_returns(harness, harness.port.set_control_params(SETTINGS))
+    await harness.advance(0.1)
+
+    assert harness.received_settings() == [SETTINGS]
+    assert last(harness).configured
+
+
+async def test_set_control_params_never_raises_on_a_silent_board(harness: MotionHarness) -> None:
+    harness.kill_link()
+
+    await assert_returns(harness, harness.port.set_control_params(SETTINGS))

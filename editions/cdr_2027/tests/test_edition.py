@@ -4,6 +4,7 @@ import pytest
 
 from dvb_brain.app.edition import load_edition
 from dvb_brain.domain.arena import Side
+from dvb_brain.domain.motion_plan import Border
 
 
 def test_edition_loads() -> None:
@@ -20,3 +21,15 @@ def test_end_zone_is_the_throne_room_of_the_side(side: Side) -> None:
     edition = load_edition("cdr_2027")
 
     assert edition.rules().end_zones(side) == (edition.arena.zone(f"{side.value}_throne_room"),)
+
+
+@pytest.mark.parametrize(
+    ("side", "border"), [(Side.BLUE, Border.X_MAX), (Side.YELLOW, Border.X_MIN)]
+)
+def test_the_calibration_uses_the_border_of_the_throne_room_then_the_public_one(
+    side: Side, border: Border
+) -> None:
+    # RJ D.3.b: the throne room touches its side of the table only. The Grail is at the back.
+    contacts = load_edition("cdr_2027").calibration(side)
+
+    assert [contact.border for contact in contacts] == [border, Border.Y_MIN]
