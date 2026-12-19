@@ -50,7 +50,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [x] Créer l'arborescence de la section 14.1 : `packages/`, `dashboard/`, `firmware/`, `lidar_driver/`, `editions/`, `config/`, `deploy/`, `tools/`, `docs/adr/`.
 - [x] Ranger le firmware moteur dans `firmware/teensy_motor/`.
 - [ ] Ranger le firmware actionneurs dans `firmware/teensy_actuators/`.
-- [ ] Firmware combiné de la carte logique V3 dans `firmware/teensy_combined/` : un `main` qui assemble `motion_control` et `actuators` et leur distribue les messages, environnements `teensy41` et `native` comme les deux autres ; son test `native` vérifie qu'aucune broche n'est déclarée par les deux modules (ADR 0022, attend 13.1 et 14).
+- [ ] Firmware combiné de la carte logique V3 dans `firmware/teensy_combined/` : un `main` qui assemble `motion_control` et `actuators` et leur distribue les messages, environnements `teensy41` et `native` comme les deux autres ; son test `native` vérifie qu'aucune broche ni aucun timer n'est déclaré par les deux modules (ADR 0022, attend 13.1 et 14).
 - [x] Ranger le container lidar dans `lidar_driver/`.
 - [x] Ne pas reprendre le code Python de 2026 (config exécutée à l'import, `sys.path.append`, `loggerplusplus`, taskbrain) : s'en servir comme référence seulement.
 - [x] ADR 0001 « Organisation du dépôt 2027 ».
@@ -465,7 +465,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 - [ ] Messages des commandes génériques (10) : servo à un angle, pas-à-pas à une position, sortie tout-ou-rien, lecture de capteur, à partir des messages actionneurs existants (6.2) ; réponses « fini », « bloqué », « timeout » ; sur un timeout, l'actionneur s'arrête où il est (ADR 0011).
 - [ ] État et fins de course à 20 Hz, heartbeat et `boot_id` comme la Teensy moteur, posture par défaut sur perte du heartbeat, sauf après un relâchement final : tout reste relâché (ADR 0011).
-- [ ] ID des messages actionneurs distincts de ceux du moteur (ADR 0003) : sur un lien partagé, l'ID dit à quel port va un message (ADR 0022).
+- [ ] ID des messages actionneurs distincts des ID propres au moteur (ADR 0003) : sur un lien partagé, l'ID dit à quel port va un message. ID communs aux deux cartes (`HEARTBEAT`, `RESET_TEENSY`, `NACK`, `PRINT`, `UNKNOWN_MSG_TYPE`) routés comme le dit l'ADR 0022.
 - [ ] ADR relu et approuvé côté firmware et côté brain avant d'en coder les messages (cases 12.3 et 14).
 
 ### 12.3 usb_com v2 (C++ et Python)
@@ -479,7 +479,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Nouveaux messages du contrat moteur (case 12.1), dans `messages.h` et `messages.py`.
 - [ ] Nouveaux messages du contrat actionneurs (case 12.2), dans `messages.h` et `messages.py`.
 - [ ] Teensy reconnue par son numéro de série.
-- [ ] Lien partagé : un lien ouvert une seule fois quand les deux ports ont le même numéro de série, chaque message reçu remis au port de son ID (ADR 0022).
+- [ ] Lien partagé : un lien ouvert une seule fois quand les deux ports ont le même numéro de série, chaque message reçu remis au port de son ID ; `NACK`, `PRINT` et `UNKNOWN_MSG_TYPE` traités par le lien lui-même (ADR 0022).
 - [ ] CI : vérification que `messages.h` et `messages.py` ont les mêmes ID et tailles.
 - [ ] Tests aller-retour Python ↔ C++ (codec compilé sur PC), avec trames abîmées, tronquées et concaténées.
 
@@ -496,7 +496,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 13.2 Mesure et commande
 
 - [ ] Broches de `include/config.h` alignées sur la carte logique V3 (codeurs, PWM, DIR, BAU, V_bat) : celles de `feat/asservissement-v1` ne sont pas celles de la carte (ADR 0022, Points à valider).
-- [ ] Activation des drivers par `MOT_EN` (broche 12 de la V3), absente du firmware actuel : sans elle, les moteurs ne tournent jamais.
+- [ ] Activation des drivers par `MOT_EN` (broche 12 de la V3, tirée à la masse sur la carte), absente du firmware actuel ; niveau actif à confirmer (Points à valider).
 - [ ] Lecture des roues codeuses AMT102-V par les décodeurs de quadrature de la Teensy.
 - [ ] Commande PWM + DIR à 30–40 kHz, en tension, compensée par V_bat mesurée.
 - [ ] Deux PI de vitesse de roue.
@@ -581,7 +581,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 Quand les shields moteur et actionneurs sont prêts (élec, ADR 0022).
 
 - [ ] Firmwares moteur seul et actionneurs seuls flashés chacun sur sa carte (attend 13 et 14).
-- [ ] Deux numéros de série dans `config/robot.json` (9.1) et dans les règles udev (20).
+- [ ] Deux numéros de série dans `config/robot.json` (9.1) et dans les règles udev (attend 20).
 - [ ] Tests de contrat des deux ports rejoués sur la Teensy virtuelle en mode séparé (13.5), puis sur table.
 
 ---
@@ -745,9 +745,9 @@ Chaque point bloque les cases indiquées.
 | Réglages envoyés à une Teensy qui en a déjà (brain relancé) : `configured` est déjà vrai et ne prouve pas que les nouveaux sont arrivés (ADR 0021) | 8.1, 12.1 |
 | GPIO, pull-up et niveau logique de la tirette | 15.3 |
 | Tirette, couleur et bouton câblés sur la Teensy de la carte logique V3 (broches 5, 34 et 35), alors que l'architecture lit la tirette sur un GPIO de la Pi (section 6.2). S'ils restent sur une Teensy, leur état doit remonter par un message à ajouter à un contrat, et l'architecture change (ADR 0022) | 12.2, 15.3 |
-| Broches de la carte logique V3 relevées sur les Gerbers (ADR 0022), à confirmer sur le schéma : elles diffèrent de `config.h` de `feat/asservissement-v1` | 13.2 |
+| Broches de la carte logique V3 relevées sur les Gerbers (ADR 0022), à confirmer sur le schéma : elles diffèrent de `config.h` de `feat/asservissement-v1`. Niveau actif de `MOT_EN`, tiré à la masse sur la carte | 13.2 |
 | Niveau logique du bus des servos STS : sur la carte logique V3, il arrive directement sur la broche 1 (TX1) de la Teensy, sans adaptation visible, et la Teensy 4.1 ne tolère pas le 5 V (ADR 0022) | 14 |
-| Capacité de la carte logique V3 (2 pas-à-pas, 2 ESC, 1 bus STS, 1 servo 9g, 4 fins de course, aucune sortie pour les pompes et électrovannes) face à la liste réelle des actionneurs (ADR 0022) | 9.1, 14 |
+| Capacité de la carte logique V3 (2 pas-à-pas, 2 ESC, 1 bus STS, 1 servo 9g, 4 fins de course ; aucune sortie de puissance pour les pompes et électrovannes, seulement 7 broches de réserve : 13 à 17, 36 et 37) face à la liste réelle des actionneurs (ADR 0022) | 9.1, 14 |
 | Shields des deux Teensy : répartition des signaux (BAU, V_bat, tirette, fins de course), sorties pour les pompes et électrovannes, délai de fabrication (ADR 0022) | 14, 15.5 |
 | Câblage du BAU conforme à R1, R2 et R8 du document d'asservissement | 13.3, 8.2 |
 | Variante ROS 2 et pilote du TiM561, résolution angulaire réelle | 11.3, 16.1 |

@@ -1,6 +1,6 @@
 # ADR 0022 — Une Teensy pendant la transition, deux à terme
 
-- **Statut** : proposé ; précise l'architecture (sections 3, 6.1, 6.2 et 14.1), qui prévoit déjà deux cartes, pour la période où le robot n'en a qu'une
+- **Statut** : proposé ; précise l'architecture (sections 3, 6.1, 6.2 et 14.1), qui prévoit déjà deux cartes, pour la période où le robot n'en a qu'une ; amende l'[ADR 0001](0001-repository-layout.md) (un troisième projet PlatformIO, `firmware/teensy_combined/`)
 - **Date** : 2026-12-19
 - **Cases** : [TODO 1.1](../TODO.md#11-arborescence), [1.4](../TODO.md#14-ci--githubworkflowsciyml), [9.1](../TODO.md#91-configuration--appconfigpy-configrobotjson), [12.2](../TODO.md#122-contrat-brain--teensy-actionneurs--adr-dans-docsadr), [12.3](../TODO.md#123-usb_com-v2-c-et-python), [13](../TODO.md#13-firmware-teensy-moteur--firmwareteensy_motor), [14](../TODO.md#14-firmware-teensy-actionneurs--firmwareteensy_actuators), [15.1](../TODO.md#151-teensy-moteur--adaptersteensymotionpy), [15.2](../TODO.md#152-teensy-actionneurs--adaptersteensyactuatorspy), [15.5](../TODO.md#155-passage-à-deux-teensy) et [20](../TODO.md#20-déploiement-sur-la-pi--deploy)
 
@@ -34,11 +34,16 @@ On ne veut ni bloquer l'info en attendant de nouvelles cartes, ni jeter la V3.
 
 - **Deux bibliothèques sans état partagé** : `motion_control` (dans `firmware/teensy_motor/lib/`) et `actuators` (dans `firmware/teensy_actuators/lib/`). Chaque `main` ne fait que les assembler et leur distribuer les messages reçus.
 - **Aucun appel direct entre le moteur et les actionneurs.** Toute information croisée passe par le brain : fin de course pendant un calage, BAU, V_bat, arrêt à 100 s.
-- **Trois firmwares compilés en CI** : combiné (celui de la carte V3, dans `firmware/teensy_combined/`), moteur seul (`firmware/teensy_motor/`), actionneurs seuls (`firmware/teensy_actuators/`). Le job `firmware` lance déjà `pio run -e teensy41` et `pio test -e native` dans chaque `firmware/*/` : le dossier combiné fournit donc ces deux environnements. Si l'un des trois ne compile plus, la PR ne passe pas.
+- **Trois firmwares compilés en CI** : combiné (celui de la carte V3, dans `firmware/teensy_combined/`), moteur seul (`firmware/teensy_motor/`), actionneurs seuls (`firmware/teensy_actuators/`). Si l'un des trois ne compile plus, la PR ne passe pas. On en fait trois projets PlatformIO plutôt que trois environnements d'un même projet : le job `firmware` lance déjà `pio run -e teensy41` et `pio test -e native` dans chaque `firmware/*/`, donc il les prend sans modification, et la règle « un projet par carte » de l'ADR 0001 reste vraie après le passage à deux cartes.
 - **Actionneurs non bloquants** : aucun `delay()`, pas-à-pas générés par timer, lectures du bus STS avec un timeout court, rien qui bloque `loop()` plus de quelques millisecondes. Sur la carte combinée, un blocage de plus de 200 ms ferait perdre le heartbeat à la base roulante.
-- **Chaque module gère son heartbeat et son arrêt de sécurité comme s'il était seul sur sa carte.** Sur la carte combinée, le `main` transmet chaque `HEARTBEAT` (125, commun aux deux cartes, section 6.2) aux deux modules.
-- **Broches et timers déclarés par module** : un fichier de config moteur, un fichier de config actionneurs, aucune ressource partagée. Le test `native` du firmware combiné vérifie qu'aucune broche n'est déclarée par les deux.
-- **Un seul espace d'ID de messages** : les ID des messages actionneurs (case 12.2) ne reprennent aucun ID des messages moteur (ADR 0003). Sur un lien partagé, l'ID suffit à savoir à quel module ou à quel port va un message.
+- **Chaque module gère son heartbeat et son arrêt de sécurité comme s'il était seul sur sa carte.** Sur la carte combinée, le `main` transmet chaque `HEARTBEAT` (125, commun aux deux cartes, section 6.2) aux deux modules. Le brain envoie un heartbeat par port (ADR 0021), donc deux trames par période sur le lien partagé ; il ne compare pas le compteur renvoyé dans `MOTION_STATUS`, qui peut venir de l'une ou de l'autre.
+- **Broches et timers déclarés par module** : un fichier de config moteur, un fichier de config actionneurs, aucune ressource partagée. *Ajout, à confirmer :* le test `native` du firmware combiné vérifie qu'aucune broche ni aucun timer n'est déclaré par les deux modules.
+- *Ajout, à confirmer :* **des ID propres à chaque module, et des ID communs routés par le lien.** Les ID des messages actionneurs (case 12.2) ne reprennent aucun ID propre au moteur (ADR 0003) : l'ID dit alors à quel module, ou à quel port, va un message. Restent les ID communs aux deux cartes (section 6.2, ADR 0003) :
+  - `HEARTBEAT` (125) : transmis aux deux modules ;
+  - `RESET_TEENSY` (126) : redémarre toute la carte combinée, donc la base roulante aussi (`boot_id` changé, `FAULT` définitif) ; sur cette carte, seul l'adaptateur moteur l'envoie ;
+  - `NACK` (127), `PRINT` (254), `UNKNOWN_MSG_TYPE` (255) : traités par la couche lien, commune aux deux ports. Un `NACK` reçu fait renvoyer le dernier message envoyé sur le lien, quel que soit le port ; côté Teensy, c'est le `main` qui renvoie le dernier message de la carte.
+
+Les deux règles marquées *Ajout* ne sont pas dans le message de l'équipe : elles découlent du lien partagé et sont à confirmer à la relecture.
 
 ### Règles du brain
 
@@ -61,13 +66,14 @@ On ne veut ni bloquer l'info en attendant de nouvelles cartes, ni jeter la V3.
 - **Une seule Teensy pour de bon.** Faisable : la V3 est câblée pour, la charge CPU est faible, et le watchdog comme l'arrêt à 100 s deviendraient un seul mécanisme. Écartée pour les raisons ci-dessus, la première surtout.
 - **Attendre les nouveaux shields avant de coder les firmwares.** Bloque l'info pendant des semaines, et la V3 commandée ne servirait à rien.
 - **Coder dès maintenant deux firmwares sans firmware combiné.** Rien ne tournerait sur la seule carte disponible.
+- **Trois environnements dans `firmware/teensy_motor/platformio.ini`** au lieu de trois projets. Le projet moteur dépendrait du code actionneurs, et le job CI, qui ne lance que `teensy41` et `native` par dossier, serait à modifier.
 
 ## Conséquences
 
 - 1.1 et la CI : le firmware actionneurs va dans `firmware/teensy_actuators/`, le firmware combiné dans `firmware/teensy_combined/`. Le job `firmware` les prend sans modification.
 - 9.1 : deux numéros de série dans la config.
-- 12.2 et 12.3 : ID des messages actionneurs disjoints des ID moteur ; un lien partagé route chaque message reçu vers son port par son ID.
-- 13 et 14 : les règles du firmware ci-dessus deviennent des cases. Les broches de `firmware/teensy_motor/include/config.h` (branche `feat/asservissement-v1`) ne sont pas celles de la V3, et `MOT_EN` n'y est pas piloté : sans lui, les drivers ne s'activent jamais.
+- 12.2 et 12.3 : ID des messages actionneurs disjoints des ID propres au moteur ; un lien partagé route chaque message reçu vers son port par son ID, et traite lui-même les ID communs.
+- 13 et 14 : les règles du firmware ci-dessus deviennent des cases. Les broches de `firmware/teensy_motor/include/config.h` (branche `feat/asservissement-v1`) ne sont pas celles de la V3, et `MOT_EN` n'y est pas piloté. Sur la V3, `MOT_EN` est tiré à la masse par une résistance : si les drivers s'activent au niveau haut (à confirmer par l'élec), ils restent désactivés tant que le firmware ne le pilote pas.
 - 13.5 : la Teensy virtuelle (ADR 0016, branche `feat/teensy-virtuelle`) gagne le module actionneurs et le mode combiné.
 - 15.1 et 15.2 : les adaptateurs reçoivent leur lien ; l'adaptateur moteur de l'ADR 0020 ouvre aujourd'hui son propre port série.
 - 20 : les règles udev créent `/dev/dvb-motor` et `/dev/dvb-act` ; tant qu'il n'y a qu'une carte, les deux désignent la même.
