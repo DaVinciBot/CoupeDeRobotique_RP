@@ -479,7 +479,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Nouveaux messages du contrat moteur (case 12.1), dans `messages.h` et `messages.py`.
 - [ ] Nouveaux messages du contrat actionneurs (case 12.2), dans `messages.h` et `messages.py`.
 - [ ] Teensy reconnue par son numéro de série.
-- [ ] Lien partagé : un lien ouvert une seule fois quand les deux ports ont le même numéro de série, chaque message reçu remis au port de son ID ; `NACK`, `PRINT` et `UNKNOWN_MSG_TYPE` traités par le lien lui-même (ADR 0022).
+- [ ] Lien partagé : un lien ouvert une seule fois quand les deux ports ont le même numéro de série, chaque message reçu remis au port de son ID ; `NACK`, `PRINT` et `UNKNOWN_MSG_TYPE` traités par le lien lui-même, avec le renvoi du dernier `STOP` moteur de l'ADR 0020 (ADR 0022).
 - [ ] CI : vérification que `messages.h` et `messages.py` ont les mêmes ID et tailles.
 - [ ] Tests aller-retour Python ↔ C++ (codec compilé sur PC), avec trames abîmées, tronquées et concaténées.
 
