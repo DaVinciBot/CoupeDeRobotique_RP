@@ -8,6 +8,7 @@ import asyncio
 import math
 from collections.abc import AsyncIterator
 from contextlib import suppress
+from dataclasses import replace
 
 import pytest
 import pytest_asyncio
@@ -557,31 +558,8 @@ async def test_the_emergency_stop_stops_the_robot_and_the_board_ignores_moves(
     again.cancel()
 
 
-def settings(max_speed: float, max_accel: float) -> ControlSettings:
-    """Settings of the board; the fake uses the limits only, its control is ideal."""
-    return ControlSettings(
-        left_speed_kp=1.0,
-        left_speed_ki=1.0,
-        right_speed_kp=1.0,
-        right_speed_ki=1.0,
-        distance_kp=1.0,
-        heading_kp=1.0,
-        max_speed=max_speed,
-        max_accel=max_accel,
-        max_angular_speed=MAX_ANGULAR_SPEED,
-        max_angular_accel=MAX_ANGULAR_ACCEL,
-        position_tolerance=0.002,
-        angle_tolerance=0.01,
-        block_voltage=8.0,
-        block_speed=0.01,
-        block_time=0.5,
-        push_voltage=4.0,
-        loop_period=0.005,
-    )
-
-
 async def test_a_board_without_its_settings_ignores_moves(
-    clock: FakeClock, motion: FakeMotion
+    clock: FakeClock, motion: FakeMotion, control_settings: ControlSettings
 ) -> None:
     motion.restart()
     ignored = asyncio.create_task(motion.move(straight(0.5)))
@@ -590,7 +568,7 @@ async def test_a_board_without_its_settings_ignores_moves(
     ignored.cancel()
     await clock.advance(0)
 
-    await motion.configure(settings(max_speed=0.25, max_accel=0.5))
+    await motion.configure(replace(control_settings, max_speed=0.25, max_accel=0.5))
     await clock.advance(0.05)
     assert last(motion).configured
 
