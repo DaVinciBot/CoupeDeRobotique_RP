@@ -9,6 +9,8 @@ Checklist de tout ce qu'il faut faire pour le robot principal, dans l'ordre où 
 
 Elles se rejoignent dans les adaptateurs des cartes Teensy (15.1, 15.2), puis sur la table (section 21). Les points de rencontre sont dans le tableau ci-dessous. Une case qui attend une case de l'autre partie, ou placée plus loin dans la sienne, le dit : « (attend 12.1) ». Sans cette mention, une case ne dépend que des cases au-dessus d'elle dans sa partie.
 
+**Une Teensy, puis deux (ADR 0022).** La carte logique V3 n'a qu'un emplacement Teensy. En attendant les shields de l'élec, les firmwares moteur et actionneurs tournent ensemble sur cette carte (`firmware/teensy_combined/`), mais ils sont écrits comme si chacun avait la sienne. Le passage à deux cartes est la case 15.5.
+
 **Règles pour cocher une case.**
 
 - Une PR par case, ou par petit groupe de cases d'une même sous-section. Jamais une PR « brain v1 ».
@@ -36,6 +38,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 | Contrat brain ↔ Teensy actionneurs | 12.2 | 12.3 (messages actionneurs), 14, 15.2 | Le brain code contre `ActuatorPort` (case 3.4) avec `FakeActuators` (case 3.5) |
 | usb_com v2 | 12.3 | 13.4, 13.5, 15.1, 15.2 | Le brain n'utilise pas usb_com avant la section 15 |
 | Teensy virtuelle | 13.5 | 15.1 | `SimMotion` (case 11.2) pour les scénarios de match |
+| Shields moteur et actionneurs (élec, ADR 0022) | — | 15.5 | Firmware combiné sur la carte logique V3 (case 1.1) |
 | Format UDP du lidar | 16.1 | 11.3 (sortie UDP du lidar simulé), 16.2 | `SimLidarTracks` (case 11.3) |
 
 ---
@@ -47,6 +50,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [x] Créer l'arborescence de la section 14.1 : `packages/`, `dashboard/`, `firmware/`, `lidar_driver/`, `editions/`, `config/`, `deploy/`, `tools/`, `docs/adr/`.
 - [x] Ranger le firmware moteur dans `firmware/teensy_motor/`.
 - [ ] Ranger le firmware actionneurs dans `firmware/teensy_actuators/`.
+- [ ] Firmware combiné de la carte logique V3 dans `firmware/teensy_combined/` : un `main` qui assemble `motion_control` et `actuators` et leur distribue les messages, environnements `teensy41` et `native` comme les deux autres ; son test `native` vérifie qu'aucune broche ni aucun timer n'est déclaré par les deux modules (ADR 0022, attend 13.1 et 14).
 - [x] Ranger le container lidar dans `lidar_driver/`.
 - [x] Ne pas reprendre le code Python de 2026 (config exécutée à l'import, `sys.path.append`, `loggerplusplus`, taskbrain) : s'en servir comme référence seulement.
 - [x] ADR 0001 « Organisation du dépôt 2027 ».
@@ -78,6 +82,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 - [x] Job `python` : `astral-sh/setup-uv`, `uv sync --frozen`, ruff, pyright, import-linter, core_check, pytest.
 - [x] Job `firmware` : `pio run -e teensy41` et `pio test -e native` pour chaque firmware.
+- [ ] Les trois firmwares compilés par ce job : combiné, moteur seul, actionneurs seuls. Une PR qui casse l'un des trois ne passe pas (ADR 0022). Le job prend déjà chaque `firmware/*/` : la case est faite quand les trois dossiers existent.
 - [x] Job `dashboard` (quand il existe) : `pnpm install --frozen-lockfile`, lint, typecheck, Vitest, build.
 - [x] Rendre les jobs obligatoires dans le ruleset de `dev`.
 
@@ -358,7 +363,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 ### 9.1 Configuration — `app/config.py`, `config/robot.json`
 
-- [ ] Schéma msgspec (5.6), qui étend celui de la case 4 (section `world`) : `edition`, `profile`, géométrie du robot (rayon, empreinte, position et hauteur du lidar), numéros de série des Teensy, navigation, évitement, durées de vie, asservissement (les 17 champs de `ControlSettings`), actionneurs, réel / simulé / désactivé par sous-système (`Hardware`, ADR 0021). Décodé vers des dataclasses SI de `domain/`, que reçoivent les services (ADR 0008).
+- [ ] Schéma msgspec (5.6), qui étend celui de la case 4 (section `world`) : `edition`, `profile`, géométrie du robot (rayon, empreinte, position et hauteur du lidar), numéros de série des deux Teensy (identiques tant qu'il n'y a qu'une carte, ADR 0022), navigation, évitement, durées de vie, asservissement (les 17 champs de `ControlSettings`), actionneurs, réel / simulé / désactivé par sous-système (`Hardware`, ADR 0021). Décodé vers des dataclasses SI de `domain/`, que reçoivent les services (ADR 0008).
 - [ ] Chargement au lancement, jamais à l'import.
 - [ ] Validations croisées : profil `match` ⇒ tout réel sauf le calcul déporté, évitement actif.
 - [ ] Hauteur de chaque position nommée d'actionneur, déclarée dans la config (l'angle d'un servo ne la donne pas) : au-dessus de la hauteur max de `config/match.json` (RG F.3), la config est refusée ; une hauteur inconnue est marquée et refusée en profil `match` (ADR 0011).
@@ -460,6 +465,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 - [ ] Messages des commandes génériques (10) : servo à un angle, pas-à-pas à une position, sortie tout-ou-rien, lecture de capteur, à partir des messages actionneurs existants (6.2) ; réponses « fini », « bloqué », « timeout » ; sur un timeout, l'actionneur s'arrête où il est (ADR 0011).
 - [ ] État et fins de course à 20 Hz, heartbeat et `boot_id` comme la Teensy moteur, posture par défaut sur perte du heartbeat, sauf après un relâchement final : tout reste relâché (ADR 0011).
+- [ ] ID des messages actionneurs distincts des ID propres au moteur (ADR 0003) : sur un lien partagé, l'ID dit à quel port va un message. ID communs aux deux cartes (`HEARTBEAT`, `RESET_TEENSY`, `NACK`, `PRINT`, `UNKNOWN_MSG_TYPE`) routés comme le dit l'ADR 0022.
 - [ ] ADR relu et approuvé côté firmware et côté brain avant d'en coder les messages (cases 12.3 et 14).
 
 ### 12.3 usb_com v2 (C++ et Python)
@@ -473,6 +479,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Nouveaux messages du contrat moteur (case 12.1), dans `messages.h` et `messages.py`.
 - [ ] Nouveaux messages du contrat actionneurs (case 12.2), dans `messages.h` et `messages.py`.
 - [ ] Teensy reconnue par son numéro de série.
+- [ ] Lien partagé : un lien ouvert une seule fois quand les deux ports ont le même numéro de série, chaque message reçu remis au port de son ID ; `NACK`, `PRINT` et `UNKNOWN_MSG_TYPE` traités par le lien lui-même, avec le renvoi du dernier `STOP` moteur de l'ADR 0020 (ADR 0022).
 - [ ] CI : vérification que `messages.h` et `messages.py` ont les mêmes ID et tailles.
 - [ ] Tests aller-retour Python ↔ C++ (codec compilé sur PC), avec trames abîmées, tronquées et concaténées.
 
@@ -483,10 +490,13 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 13.1 Bibliothèque de contrôle portable
 
 - [ ] Correcteurs, générateur, odométrie et détection de blocage sans accès matériel, compilés en `teensy41` et `native` (7.1).
+- [ ] Bibliothèque `motion_control` sans état partagé avec les actionneurs ni appel vers eux ; broches et timers déclarés dans la config moteur seulement (ADR 0022).
 - [ ] Tests `pio test -e native` de chaque brique.
 
 ### 13.2 Mesure et commande
 
+- [ ] Broches de `include/config.h` alignées sur la carte logique V3 (codeurs, PWM, DIR, BAU, V_bat) : celles de `feat/asservissement-v1` ne sont pas celles de la carte (ADR 0022, Points à valider).
+- [ ] Activation des drivers par `MOT_EN` (broche 12 de la V3, tirée à la masse sur la carte), absente du firmware actuel ; niveau actif à confirmer (Points à valider).
 - [ ] Lecture des roues codeuses AMT102-V par les décodeurs de quadrature de la Teensy.
 - [ ] Commande PWM + DIR à 30–40 kHz, en tension, compensée par V_bat mesurée.
 - [ ] Deux PI de vitesse de roue.
@@ -498,7 +508,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 ### 13.3 Sûreté
 
-- [ ] Arrêt (décélération) après 200 ms sans `HEARTBEAT`.
+- [ ] Arrêt (décélération) après 200 ms sans `HEARTBEAT`, géré par le module moteur comme s'il était seul sur sa carte, y compris sur la carte combinée (ADR 0022).
 - [ ] `STOP` normal par le générateur, `STOP` urgent : commande et intégrateurs à zéro.
 - [ ] Robot inerte tant que les réglages n'ont pas été reçus ; drivers à l'arrêt tant que le programme n'a pas démarré (R8).
 - [ ] Détection du BAU (R2), commande et intégrateurs à zéro, état remonté dans `MOTION_STATUS`.
@@ -515,18 +525,21 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 - [ ] Bibliothèque de contrôle (case 13.1) compilée en `native`, sur un pseudo-terminal (`pty`), avec le vrai protocole (case 12.3) et le watchdog (12.1).
 - [ ] Option « débrancher » : couper le pseudo-terminal à la demande, pour tester la perte du lien (case 15.1).
+- [ ] Même découpage que les firmwares : module moteur et module actionneurs, sur un même pseudo-terminal en mode combiné, sur deux en mode séparé (ADR 0022, attend 14).
 
 ---
 
 ## 14. Firmware Teensy actionneurs — `firmware/teensy_actuators`
 
 - [ ] Commandes génériques seulement : servo à un angle, pas-à-pas à une position, sortie tout-ou-rien, lecture de capteur (10).
-- [ ] Servos avec rampes, pas-à-pas non bloquants (AccelStepper ou TeensyStep), aucun `delay()` dans les callbacks.
+- [ ] Bibliothèque `actuators` sans état partagé avec le moteur ni appel vers lui ; broches et timers déclarés dans la config actionneurs seulement. Toute information croisée (fin de course pendant un calage, BAU, V_bat, arrêt à 100 s) passe par le brain (ADR 0022).
+- [ ] Servos avec rampes, pas-à-pas générés par timer (TeensyStep par exemple), aucun `delay()`, rien qui bloque `loop()` plus de quelques millisecondes : sur la carte combinée, un blocage de plus de 200 ms fait perdre le heartbeat à la base roulante (ADR 0022).
+- [ ] Bus des servos STS : chaque lecture a un timeout court, jamais d'attente sans fin d'une réponse (ADR 0022).
 - [ ] Prise d'origine au démarrage et après un BAU.
 - [ ] Butées logicielles, dont la hauteur de 350 mm (RG F.3).
 - [ ] Posture par défaut sur perte du heartbeat (`hold` ou `release` par actionneur), sauf après un relâchement final : tout reste relâché (ADR 0011).
 - [ ] État et fins de course remontés à 20 Hz.
-- [ ] Heartbeat et `boot_id` comme la Teensy moteur.
+- [ ] Heartbeat et `boot_id` comme la Teensy moteur, gérés par le module comme s'il était seul sur sa carte (ADR 0022).
 - [ ] Tests `native` de la logique de séquencement.
 
 ---
@@ -537,6 +550,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 - [ ] Lecture asynchrone (`pyserial-asyncio-fast`) au-dessus d'usb_com v2, un seul écrivain.
 - [ ] Port trouvé par numéro de série (`/dev/dvb-motor`), reconnexion automatique ; un lien perdu en match reste un `FAULT`.
+- [ ] Lien série injecté par `app/` : partagé avec l'adaptateur des actionneurs quand les deux numéros de série de la config sont identiques, propre sinon (ADR 0022). L'adaptateur de l'ADR 0020 (branche `feat/teensy-virtuelle`) ouvre aujourd'hui son port lui-même.
 - [ ] Conversion des types du brain (`MoveCommand`, `MotionStatus`) vers les messages de l'ADR 0003 dans cet adaptateur et nulle part ailleurs : ID, octet de drapeaux, `float`.
 - [ ] `move()` : `move_id` attribué sur 16 bits, qui boucle sans repasser par 0, `Future` résolu par le `MOTION_STATUS` correspondant ; `set_max_speed()` renvoie le `GOTO` en cours avec le même `move_id` ; `reset_pose()` confirmé à la précision du fil près (`float`, θ modulo 2π).
 - [ ] `PRINT` → `brain.log` sous `hardware.teensy`.
@@ -546,6 +560,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 ### 15.2 Teensy actionneurs — `adapters/teensy/actuators.py`
 
 - [ ] Commandes par nom traduites via `robot.json` (positions nommées, vitesses, limites).
+- [ ] Même lien injecté qu'en 15.1 (ADR 0022). La perte du lien actionneurs reste traitée à part (posture par défaut, actions abandonnées, ADR 0021), même quand les deux liens tombent ensemble.
 - [ ] `link_ok()` faux quand la carte ne répond plus, même port ouvert : sinon le robot s'arme sans ses actionneurs (8.3, ADR 0021).
 - [ ] Hauteur (RG F.3) : le port ne reçoit ni pose ni zone ; positions nommées au-dessus de 350 mm refusées au chargement de la config (9.1), règle selon la zone dans `MatchRules` (7.2), avant l'appel (ADR 0011).
 - [ ] Mode réglage : position libre puis « enregistrer comme `<nom>` » dans la config.
@@ -560,6 +575,14 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 
 - [ ] Adaptateur `LidarPort` abonné aux pistes de `dvb-lidar` sur le bus.
 - [ ] Adaptateur `RemoteVisionPort` abonné à `dvb-net`.
+
+### 15.5 Passage à deux Teensy
+
+Quand les shields moteur et actionneurs sont prêts (élec, ADR 0022).
+
+- [ ] Firmwares moteur seul et actionneurs seuls flashés chacun sur sa carte (attend 13 et 14).
+- [ ] Deux numéros de série dans `config/robot.json` (9.1) et dans les règles udev (attend 20).
+- [ ] Tests de contrat des deux ports rejoués sur la Teensy virtuelle en mode séparé (13.5), puis sur table.
 
 ---
 
@@ -639,7 +662,7 @@ Les jalons A à C ne demandent aucune carte Teensy, et les sections 12 à 14 ne 
 - [ ] Raspberry Pi OS, Python 3.14 installé par uv.
 - [ ] Unités systemd : `dvb-supervisor` (`Restart=always`), `dvb-brain@.service`, `dvb-lidar`, `dvb-net`, container lidar ; `Nice=-5` pour brain et lidar.
 - [ ] nginx : sert `dist/`, relaie `/api` et `/ws`.
-- [ ] Règles udev : `/dev/dvb-motor`, `/dev/dvb-act` par numéro de série.
+- [ ] Règles udev : `/dev/dvb-motor`, `/dev/dvb-act` par numéro de série ; tant qu'il n'y a qu'une carte, les deux désignent la même (ADR 0022).
 - [ ] NetworkManager : client Wi-Fi 6E (WPA3-SAE), point d'accès 5 GHz atelier, profil Internet activé à la main (4.4).
 - [ ] Avahi pour `dvb.local`.
 - [ ] Script `deploy/install.sh` idempotent.
@@ -721,6 +744,11 @@ Chaque point bloque les cases indiquées.
 | BAU pressé puis relâché robot armé (ADR 0021) : état des actionneurs au retour de la puissance, odométrie toujours juste si le robot a été poussé, aucun mouvement avant la tirette | 8.1, 8.2, 14 |
 | Réglages envoyés à une Teensy qui en a déjà (brain relancé) : `configured` est déjà vrai et ne prouve pas que les nouveaux sont arrivés (ADR 0021) | 8.1, 12.1 |
 | GPIO, pull-up et niveau logique de la tirette | 15.3 |
+| Tirette, couleur et bouton câblés sur la Teensy de la carte logique V3 (broches 5, 34 et 35), alors que l'architecture lit la tirette sur un GPIO de la Pi (section 6.2). S'ils restent sur une Teensy, leur état doit remonter par un message à ajouter à un contrat, et l'architecture change (ADR 0022) | 12.2, 15.3 |
+| Broches de la carte logique V3 relevées sur les Gerbers (ADR 0022), à confirmer sur le schéma : elles diffèrent de `config.h` de `feat/asservissement-v1`. Niveau actif de `MOT_EN`, tiré à la masse sur la carte | 13.2 |
+| Niveau logique du bus des servos STS : sur la carte logique V3, il arrive directement sur la broche 1 (TX1) de la Teensy, sans adaptation visible, et la Teensy 4.1 ne tolère pas le 5 V (ADR 0022) | 14 |
+| Capacité de la carte logique V3 (2 pas-à-pas, 2 ESC, 1 bus STS, 1 servo 9g, 4 fins de course ; aucune sortie de puissance pour les pompes et électrovannes, seulement 7 broches de réserve : 13 à 17, 36 et 37) face à la liste réelle des actionneurs (ADR 0022) | 9.1, 14 |
+| Shields des deux Teensy : répartition des signaux (BAU, V_bat, tirette, fins de course), sorties pour les pompes et électrovannes, délai de fabrication (ADR 0022) | 14, 15.5 |
 | Câblage du BAU conforme à R1, R2 et R8 du document d'asservissement | 13.3, 8.2 |
 | Variante ROS 2 et pilote du TiM561, résolution angulaire réelle | 11.3, 16.1 |
 | Horloge commune container lidar / brain pour l'horodatage des balayages | 16.1, 16.2 |
