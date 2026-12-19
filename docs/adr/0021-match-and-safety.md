@@ -1,6 +1,6 @@
 # ADR 0021 — Gestion du match et sûreté
 
-- **Statut** : proposé ; amende l'[ADR 0007](0007-match-state-machine.md) (BAU toléré en `ARMED`), l'[ADR 0014](0014-motion-plan-navigator.md) (`recalibrate` contrôle la pose au contact) et l'[ADR 0019](0019-endgame.md) (le minuteur n'attend pas l'annulation de la stratégie) ; complète l'[ADR 0006](0006-edition-interface.md) (`Edition.calibration`), l'[ADR 0010](0010-clock-watch-motion-port.md) (`MotionPort.set_control_params`) et l'[ADR 0011](0011-ports-and-fake-hardware.md) (`ActuatorPort.heartbeat` et `link_ok`)
+- **Statut** : proposé ; amende l'[ADR 0007](0007-match-state-machine.md) (BAU toléré en `ARMED` ; « Recaler » pendant un recalage l'arrête), l'[ADR 0014](0014-motion-plan-navigator.md) (`recalibrate` contrôle la pose au contact) et l'[ADR 0019](0019-endgame.md) (le minuteur n'attend pas l'annulation de la stratégie) ; complète l'[ADR 0006](0006-edition-interface.md) (`Edition.calibration`), l'[ADR 0010](0010-clock-watch-motion-port.md) (`MotionPort.set_control_params`) et l'[ADR 0011](0011-ports-and-fake-hardware.md) (`ActuatorPort.heartbeat` et `link_ok`)
 - **Date** : 2026-12-19
 - **Cases** : [TODO 8.1, 8.2 et 8.3](../TODO.md#8-brain--match-et-sûreté)
 
@@ -47,7 +47,7 @@ Une boucle qui contrôle à chaque statut de la carte moteur, et au moins toutes
 - **De `READY` à `ENDING` seulement.** En `INIT`, rien ne peut bouger, et une Teensy qui vient de démarrer signale normalement un heartbeat perdu. Après `FINISHED` ou `FAULT`, l'arrêt est déjà donné.
 - **Heartbeats dans tous les états**, `FAULT` et `FINISHED` compris : sans eux, la carte adoucirait un arrêt urgent (ADR 0010).
 - **Le brain reste en vie en `FAULT`** quand la panne vient du matériel, pour afficher la raison. Seule une exception le termine.
-- **Carte actionneurs perdue** : pas de `FAULT` en match. Ses commandes échouent et les actions sont abandonnées (architecture, section 6.1). Elle empêche d'armer.
+- **Carte actionneurs perdue**, port en erreur ou carte muette (`ActuatorPort.link_ok()`) : pas de `FAULT` en match. Ses commandes échouent et les actions sont abandonnées (architecture, section 6.1). Elle empêche d'armer.
 
 ### BAU en `ARMED`
 
@@ -61,11 +61,11 @@ Le robot **reste armé** et le signale dans son statut. Le règlement le tolère
 
 `run(tasks)` fait l'`INIT`. L'opérateur passe par `request(CALIBRATE | ARM | DISARM)`, synchrone, qui rend `None` ou un `Refused` avec la raison (le bus le branchera en section 10). `status()` publie l'état, les raisons et `t0`.
 
-**`INIT`.** Attend la carte moteur, la carte actionneurs et le lidar. Envoie les 17 réglages (`MotionPort.set_control_params`), puis n'accepte qu'un statut reçu **après** cet envoi, réglé, sans heartbeat perdu ni BAU. Sans cela, relancer le brain sans redémarrer la Teensy, qui garde ses réglages et signale un heartbeat perdu, mènerait droit au `FAULT`. Il renvoie les réglages tant que ce n'est pas bon, et affiche ce qui manque.
+**`INIT`.** Attend la carte moteur, la carte actionneurs et le lidar. Envoie les 17 réglages (`MotionPort.set_control_params`), puis n'accepte qu'un statut reçu **après** cet envoi, réglé, sans heartbeat perdu ni BAU. Sans cela, relancer le brain sans redémarrer la Teensy, qui garde ses réglages et signale un heartbeat perdu, mènerait droit au `FAULT`. Il renvoie les réglages tant que ce n'est pas bon, et affiche ce qui manque. Des réglages envoyés dans un port encore fermé sont perdus, alors que cette même carte se dit réglée avec les anciens : ils ne comptent pas, et repartent une fois le lien ouvert.
 
 **Matériel non réel.** En profil `match`, tout sous-système simulé **ou désactivé** est refusé, sauf le calcul déporté (architecture, section 4.5) : un lidar désactivé ne voit aucun obstacle, et le robot jouerait sans évitement (RG H.4). Le choix est fixé au lancement : `FAULT` dès l'`INIT`.
 
-**`CALIBRATE`** oublie la pose recalée, annule le recalage en cours et attend sa fin avant de recommencer.
+**`CALIBRATE`** oublie la pose recalée et lance le recalage. Pendant un recalage, il l'**arrête** seulement : le recalage donne au robot la pose de sa place de départ, et le relancer aussitôt ferait rouler, sur une pose fausse, un robot qui n'y est plus. L'opérateur le replace, puis redemande.
 
 **`ARM`** est refusé avec toutes les raisons à la fois (`domain/readiness.py`) : cartes, lidar, pose recalée, côté de la stratégie, tirette, tension, BAU, matériel non réel, et réserve de fin plus courte que la marge d'arrêt. En profil `match`, un capteur absent (`vbat_missing`, `estop_sensor_missing`) refuse aussi. Le côté est donné au lancement (9.2) : il est toujours choisi, et le check compare celui de la stratégie. L'attente de la tirette commence avant que `request` rende la main : aucun front n'est perdu, et aucun front d'avant ne compte (RG F.6).
 
@@ -90,6 +90,7 @@ L'ADR 0019 voulait la stratégie annulée **et terminée** avant `stop(URGENT)`.
 
 - **Le parcours est dans l'édition** (`calibration.json`, `Edition.calibration(side)`), écrit pour un côté et mis en miroir pour l'autre. En 2027, la salle du trône ne touche que la bordure x = 3000 : le robot en sort pour toucher la bordure côté public, à l'opposé du Graal.
 - **Contrôle au contact.** `recalibrate(border, max_error, deadline)` pousse au plus jusqu'à la bordure vue par l'odométrie, plus `max_error`, puis compare la pose de l'odométrie à celle que donnerait la bordure. Au-delà de `calibration.max_error_mm`, ou si la poussée dépassait le recul permis, il rend `MOTION_FAULT` sans toucher à la pose : rien n'est vu derrière le robot, et un contact contre autre chose fausserait tout le match.
+- **Recalage d'abord, Graal et PAMI ensuite.** Contre la bordure côté public, le robot passe dans notre écurie (x 2800 à 3000, y 0 à 300), où les PAMI sont déposés pendant la préparation (RJ E.4.b). Avec le rayon provisoire de 212 mm, aucune approche n'évite à la fois l'écurie et les éléments voisins : à revoir avec la vraie largeur du robot.
 - Un recalage raté laisse en `CALIBRATING`, avec la raison. L'opérateur replace le robot et relance.
 
 ### Réglages (`config/robot.json`)
@@ -115,12 +116,12 @@ Les 16 autres réglages de la carte moteur n'y sont pas : seules des valeurs de 
 
 - 9.1 lit le profil, le mode de chaque sous-système et les 17 réglages dans la config. `MAX_ACCEL` et la décélération de la zone de sécurité viennent de la même valeur, `control.max_accel_mps2`.
 - 9.2 construit les services et appelle `run_brain`. Il refuse au lancement une réserve de fin trop courte ; l'armement la refuse aussi.
-- 12.2 et 15.1 : les adaptateurs réels suivent les nouvelles méthodes des ports. Les tests de contrat du `MotionPort` les couvrent. `set_control_params` et `ControlSettings` portent les noms de la branche `feat/teensy-virtuelle`, dont l'ADR 0020 décrit l'adaptateur de la Teensy moteur.
+- 12.2 et 15.1 : les adaptateurs réels suivent les nouvelles méthodes des ports. Les tests de contrat du `MotionPort` les couvrent. `set_control_params` et `ControlSettings` portent les noms de la branche `feat/teensy-virtuelle`, dont l'ADR 0020 décrit l'adaptateur de la Teensy moteur. Cet adaptateur refuse `reset_pose` (`RuntimeError`) tant qu'un statut n'a pas montré la fin du mouvement annulé, même si la carte n'a jamais reçu ce mouvement : `Navigator.set_pose` mènerait alors au `FAULT`, à traiter en 15.1.
 - À valider sur le matériel :
   - marge d'arrêt, face à la durée réelle d'un `stop(URGENT)` ;
   - seuil de batterie ;
   - durée du recalage, erreur au contact, `PUSH_VOLTAGE` ;
-  - Graal posé après le recalage, jamais avant ;
+  - Graal et PAMI posés après le recalage, jamais avant ;
   - pire retard de la boucle asyncio sur la Pi, face au seuil de 0,1 s ;
   - état des actionneurs après un BAU relâché en `ARMED` ;
   - réception de nouveaux réglages par une carte déjà réglée : `configured` ne la prouve pas.
