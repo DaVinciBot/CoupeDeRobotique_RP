@@ -1,4 +1,4 @@
-"""The SafetyMonitor on the fake boards and the fake clock (TODO 8.2, ADR 0020)."""
+"""The SafetyMonitor on the fake boards and the fake clock (TODO 8.2, ADR 0021)."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -11,9 +11,8 @@ import pytest_asyncio
 from dvb_brain.adapters.fake.actuators import FakeActuators
 from dvb_brain.adapters.fake.clock import FakeClock
 from dvb_brain.adapters.fake.motion import FakeMotion
-from dvb_brain.domain.control import ControlSettings
 from dvb_brain.domain.match_fsm import MatchState
-from dvb_brain.domain.motion import MoveCommand, MoveKind, StopMode
+from dvb_brain.domain.motion import ControlSettings, MoveCommand, MoveKind, StopMode
 from dvb_brain.domain.safety import SafetySettings
 from dvb_brain.services.safety import SafetyMonitor, halt
 
@@ -156,7 +155,7 @@ async def test_a_board_that_restarted_during_init_is_the_new_reference(
     match.state = MatchState.INIT
     before = fake_motion.status().get()
     fake_motion.restart()
-    await fake_motion.configure(control_settings)
+    await fake_motion.set_control_params(control_settings)
     await clock.advance(2 * PERIOD)
     after = fake_motion.status().get()
     assert before is not None and after is not None

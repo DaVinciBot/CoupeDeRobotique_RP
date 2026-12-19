@@ -1,13 +1,12 @@
-"""Checks before arming (TODO 8.3, ADR 0020)."""
+"""Checks before arming (TODO 8.3, ADR 0021)."""
 
 from dataclasses import replace
 
 import pytest
 
 from dvb_brain.domain.arena import Side
-from dvb_brain.domain.control import ControlSettings
 from dvb_brain.domain.geometry import Pose
-from dvb_brain.domain.motion import MotionState, MotionStatus
+from dvb_brain.domain.motion import ControlSettings, MotionState, MotionStatus
 from dvb_brain.domain.readiness import (
     Backend,
     Hardware,

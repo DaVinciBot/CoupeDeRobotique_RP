@@ -1,4 +1,4 @@
-"""Calibration of the pose against the borders, before arming (TODO 8.1, ADR 0020).
+"""Calibration of the pose against the borders, before arming (TODO 8.1, ADR 0021).
 
 The robot is placed by hand at the start of the strategy, so its pose is known within a few
 centimetres only. It touches the borders its edition chose, each one giving a coordinate and the

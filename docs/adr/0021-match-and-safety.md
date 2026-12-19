@@ -1,6 +1,6 @@
-# ADR 0020 — Gestion du match et sûreté
+# ADR 0021 — Gestion du match et sûreté
 
-- **Statut** : proposé ; amende l'[ADR 0007](0007-match-state-machine.md) (BAU toléré en `ARMED`), l'[ADR 0014](0014-motion-plan-navigator.md) (`recalibrate` contrôle la pose au contact) et l'[ADR 0019](0019-endgame.md) (le minuteur n'attend pas l'annulation de la stratégie) ; complète l'[ADR 0006](0006-edition-interface.md) (`Edition.calibration`), l'[ADR 0010](0010-clock-watch-motion-port.md) (`MotionPort.configure`) et l'[ADR 0011](0011-ports-and-fake-hardware.md) (`ActuatorPort.heartbeat` et `link_ok`)
+- **Statut** : proposé ; amende l'[ADR 0007](0007-match-state-machine.md) (BAU toléré en `ARMED`), l'[ADR 0014](0014-motion-plan-navigator.md) (`recalibrate` contrôle la pose au contact) et l'[ADR 0019](0019-endgame.md) (le minuteur n'attend pas l'annulation de la stratégie) ; complète l'[ADR 0006](0006-edition-interface.md) (`Edition.calibration`), l'[ADR 0010](0010-clock-watch-motion-port.md) (`MotionPort.set_control_params`) et l'[ADR 0011](0011-ports-and-fake-hardware.md) (`ActuatorPort.heartbeat` et `link_ok`)
 - **Date** : 2026-12-19
 - **Cases** : [TODO 8.1, 8.2 et 8.3](../TODO.md#8-brain--match-et-sûreté)
 
@@ -60,7 +60,7 @@ Le robot **reste armé** et le signale dans son statut. Le règlement le tolère
 
 `run(tasks)` fait l'`INIT`. L'opérateur passe par `request(CALIBRATE | ARM | DISARM)`, synchrone, qui rend `None` ou un `Refused` avec la raison (le bus le branchera en section 10). `status()` publie l'état, les raisons et `t0`.
 
-**`INIT`.** Attend la carte moteur, la carte actionneurs et le lidar. Envoie les 17 réglages (`MotionPort.configure`), puis n'accepte qu'un statut reçu **après** cet envoi, réglé, sans heartbeat perdu ni BAU. Sans cela, relancer le brain sans redémarrer la Teensy, qui garde ses réglages et signale un heartbeat perdu, mènerait droit au `FAULT`. Il renvoie les réglages tant que ce n'est pas bon, et affiche ce qui manque.
+**`INIT`.** Attend la carte moteur, la carte actionneurs et le lidar. Envoie les 17 réglages (`MotionPort.set_control_params`), puis n'accepte qu'un statut reçu **après** cet envoi, réglé, sans heartbeat perdu ni BAU. Sans cela, relancer le brain sans redémarrer la Teensy, qui garde ses réglages et signale un heartbeat perdu, mènerait droit au `FAULT`. Il renvoie les réglages tant que ce n'est pas bon, et affiche ce qui manque.
 
 **Matériel non réel.** En profil `match`, tout sous-système simulé **ou désactivé** est refusé, sauf le calcul déporté (architecture, section 4.5) : un lidar désactivé ne voit aucun obstacle, et le robot jouerait sans évitement (RG H.4). Le choix est fixé au lancement : `FAULT` dès l'`INIT`.
 

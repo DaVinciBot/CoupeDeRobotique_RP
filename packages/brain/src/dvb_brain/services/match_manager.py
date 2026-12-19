@@ -1,4 +1,4 @@
-"""The match, from the launch to the final stop (TODO 8.1, ADR 0020; architecture, section 11.1).
+"""The match, from the launch to the final stop (TODO 8.1, ADR 0021; architecture, section 11.1).
 
 domain/match_fsm.py says where each event leads; the manager checks the conditions of the event
 and acts. Changing state cancels the jobs of the state before, without awaiting them: an action
@@ -98,10 +98,10 @@ class MatchManager:
         motion = self._ports.motion
         while self._state is MatchState.INIT:
             before = motion.status().get()
-            await motion.configure(self._setup.control)
+            await motion.set_control_params(self._setup.control)
             await self._clock.sleep(_SEVERAL_STATUSES)
             # Only a status that came after the settings tells what the board is now: the one of
-            # a board the last brain left says that it lost the heartbeats (ADR 0020)
+            # a board the last brain left says that it lost the heartbeats (ADR 0021)
             status = motion.status().get()
             reasons = not_ready(self._readiness(None if status is before else status))
             if not reasons:

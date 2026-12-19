@@ -8,22 +8,12 @@ this port.
 
 from typing import Protocol
 
-from dvb_brain.domain.control import ControlSettings
 from dvb_brain.domain.geometry import Pose
-from dvb_brain.domain.motion import MotionStatus, MoveCommand, StopMode
+from dvb_brain.domain.motion import ControlSettings, MotionStatus, MoveCommand, StopMode
 from dvb_brain.ports.watch import Watch
 
 
 class MotionPort(Protocol):
-    async def configure(self, settings: ControlSettings) -> None:
-        """Send every control setting to the board and return without waiting for it.
-
-        MotionStatus.configured tells that the board has them all; until then it ignores MOVE
-        (ADR 0003). On a board that already had settings, it does not prove that the new ones
-        came. Never raises, even with a dead link: the match manager sends them again (ADR 0020).
-        """
-        ...
-
     async def move(self, cmd: MoveCommand) -> MotionStatus:
         """Run one move and return the status that ends it: ARRIVED, BLOCKED or STOPPED.
 
@@ -88,6 +78,15 @@ class MotionPort(Protocol):
         MOVING), or after stop(URGENT). Return once a status shows the new pose, within the
         precision of the wire (float32, theta wrapped by the board: ADR 0003); the caller bounds
         its wait on the Clock.
+        """
+        ...
+
+    async def set_control_params(self, settings: ControlSettings) -> None:
+        """Send the 17 settings of the board, one SET_CONTROL_PARAMS each (ADR 0003).
+
+        Return without waiting for the board: the caller (INIT, TODO 8.1) waits for
+        status().configured, bounded on the Clock. The board ignores a value out of its range, and
+        stays not configured until it has each setting. Never raises, even with a dead link.
         """
         ...
 

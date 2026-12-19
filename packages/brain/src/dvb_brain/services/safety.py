@@ -1,4 +1,4 @@
-"""Safety of the robot: the final stop, and the monitor of the boards (TODO 8.2, ADR 0020)."""
+"""Safety of the robot: the final stop, and the monitor of the boards (TODO 8.2, ADR 0021)."""
 
 from typing import Protocol
 

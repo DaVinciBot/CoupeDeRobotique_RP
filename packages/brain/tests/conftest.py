@@ -21,8 +21,8 @@ from dvb_brain.adapters.fake.remote_vision import FakeRemoteVision
 from dvb_brain.adapters.fake.start_switch import FakeStartSwitch
 from dvb_brain.adapters.fake.telemetry import FakeTelemetry
 from dvb_brain.domain.arena import Arena, parse_arena
-from dvb_brain.domain.control import ControlSettings
 from dvb_brain.domain.geometry import Pose
+from dvb_brain.domain.motion import ControlSettings
 from dvb_brain.domain.strategy_model import Strategy, parse_strategy
 from dvb_brain.ports import Ports
 

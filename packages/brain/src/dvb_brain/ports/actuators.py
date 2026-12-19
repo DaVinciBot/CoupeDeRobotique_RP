@@ -44,7 +44,7 @@ class ActuatorPort(Protocol):
     async def heartbeat(self) -> None:
         """Send one heartbeat and return without waiting for the board.
 
-        The SafetyMonitor calls it at 20 Hz, as for the motor board (ADR 0003, ADR 0020): without
+        The SafetyMonitor calls it at 20 Hz, as for the motor board (ADR 0003, ADR 0021): without
         it, the board takes its default posture. Never raises, even with a dead link.
         """
         ...

@@ -1,4 +1,4 @@
-"""Calibration of the pose against the borders, before the match (TODO 8.1, ADR 0020).
+"""Calibration of the pose against the borders, before the match (TODO 8.1, ADR 0021).
 
 Each edition chooses its contacts in calibration.json, written for one side of the table and
 mirrored for the other, as a strategy is.

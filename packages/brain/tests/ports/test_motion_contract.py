@@ -15,9 +15,15 @@ import pytest_asyncio
 
 from dvb_brain.adapters.fake.clock import FakeClock
 from dvb_brain.adapters.fake.motion import FakeMotion
-from dvb_brain.domain.control import ControlSettings
 from dvb_brain.domain.geometry import Pose, angle_diff
-from dvb_brain.domain.motion import MotionState, MotionStatus, MoveCommand, MoveKind, StopMode
+from dvb_brain.domain.motion import (
+    ControlSettings,
+    MotionState,
+    MotionStatus,
+    MoveCommand,
+    MoveKind,
+    StopMode,
+)
 from dvb_brain.ports.motion import MotionPort
 
 # The tasks are checked after advance() instead of awaited: a broken port fails an assertion
@@ -82,7 +88,7 @@ async def harness() -> AsyncIterator[MotionHarness]:
         received_stops=lambda: [mode for _, mode in fake.stops],
         received_heartbeats=lambda: len(fake.heartbeats),
         received_speeds=lambda: list(fake.speed_changes),
-        received_settings=lambda: list(fake.settings),
+        received_settings=lambda: list(fake.control_params),
         start=START,
         max_accel=MAX_ACCEL,
     )
@@ -425,7 +431,7 @@ async def test_set_max_speed_refuses_a_speed_the_board_would_not_apply(
 
 
 async def test_configure_sends_the_settings_without_waiting(harness: MotionHarness) -> None:
-    await assert_returns(harness, harness.port.configure(SETTINGS))
+    await assert_returns(harness, harness.port.set_control_params(SETTINGS))
     await harness.advance(0.1)
 
     assert harness.received_settings() == [SETTINGS]
@@ -435,4 +441,4 @@ async def test_configure_sends_the_settings_without_waiting(harness: MotionHarne
 async def test_configure_never_raises_on_a_silent_board(harness: MotionHarness) -> None:
     harness.kill_link()
 
-    await assert_returns(harness, harness.port.configure(SETTINGS))
+    await assert_returns(harness, harness.port.set_control_params(SETTINGS))

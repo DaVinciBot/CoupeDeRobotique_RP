@@ -1,4 +1,4 @@
-"""Checks before arming the robot (TODO 8.3, ADR 0020).
+"""Checks before arming the robot (TODO 8.3, ADR 0021).
 
 Each check gives a reason to show to the operator, and every failed one is given at once.
 """
@@ -8,8 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum, auto
 
 from dvb_brain.domain.arena import Side
-from dvb_brain.domain.control import ControlSettings
-from dvb_brain.domain.motion import MotionStatus
+from dvb_brain.domain.motion import ControlSettings, MotionStatus
 from dvb_brain.domain.strategy_model import Strategy
 
 

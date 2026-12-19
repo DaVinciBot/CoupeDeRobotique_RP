@@ -10,7 +10,7 @@ Tout ce qui dépend du thème de l'année va dans le module d'édition, et seule
 | --- | --- | --- |
 | `__init__.py` | Point d'entrée : `load()` lit les fichiers et renvoie l'objet `Edition` du module ([ADR 0006](../../docs/adr/0006-edition-interface.md)) | TODO 2.7 |
 | `arena.json` | Table : dimensions, bordures, zones, éléments de jeu, symétries, tags ArUco | TODO 2.2, 2.4 |
-| `calibration.json` | Recalage avant le match : bordures à toucher, dans l'ordre, et point d'où pousser contre chacune ([ADR 0020](../../docs/adr/0020-match-and-safety.md)) | TODO 8.1 |
+| `calibration.json` | Recalage avant le match : bordures à toucher, dans l'ordre, et point d'où pousser contre chacune ([ADR 0021](../../docs/adr/0021-match-and-safety.md)) | TODO 8.1 |
 | `scoring.json` | Barème : points de chaque action, et phases du match propres à l'édition. Aucun point dans le code | TODO 2.5 |
 | `actions.py` | Actions de jeu, enregistrées par nom dans le registre du socle | TODO 7.1 |
 | `rules.py` | Garde-fous des règles de jeu : actions autorisées, zones interdites, zones d'arrivée | TODO 2.7, 7.2 |
@@ -24,7 +24,7 @@ Le modèle se remplit en même temps que le socle (sections 2 et 7 de [docs/TODO
 - `__init__.py` charge l'édition, et `rules.py` ne donne que les zones d'arrivée ; `actions.py` et `sim.py` ne contiennent qu'une docstring ;
 - `arena.json` suit le schéma de la case 2.2 ([ADR 0002](../../docs/adr/0002-arena-format.md)). Il ne décrit que la table habituelle (3000 × 2000 mm, bordures de 22 mm sur 70 mm, tags ArUco 1–5 et 6–10 de RG G.6), sans zone ni élément ;
 - `scoring.json` suit le schéma de la case 2.5 ([ADR 0005](../../docs/adr/0005-scoring-and-strategy-format.md)), sans barème ni phase ;
-- `calibration.json` suit le schéma de la case 8.1 ([ADR 0020](../../docs/adr/0020-match-and-safety.md)), sans contact : le robot garderait la pose où il a été posé ;
+- `calibration.json` suit le schéma de la case 8.1 ([ADR 0021](../../docs/adr/0021-match-and-safety.md)), sans contact : le robot garderait la pose où il a été posé ;
 - `homologation.strategy.json` suit déjà le format `cdr.strategy` ([architecture, section 9.1](../../docs/ARCHITECTURE%20RP%202027.md#91-format)), sans étape.
 
 La PR qui ajoute un type ou un schéma au socle met à jour le fichier correspondant ici, pour que le modèle reste chargeable.

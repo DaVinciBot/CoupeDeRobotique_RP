@@ -1,4 +1,4 @@
-"""Failures read in a status of the motor board (TODO 8.2, ADR 0020)."""
+"""Failures read in a status of the motor board (TODO 8.2, ADR 0021)."""
 
 from dataclasses import replace
 

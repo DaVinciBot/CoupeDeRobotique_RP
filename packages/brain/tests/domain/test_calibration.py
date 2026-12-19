@@ -1,4 +1,4 @@
-"""Contacts of the calibration with the borders, from calibration.json (TODO 8.1, ADR 0020)."""
+"""Contacts of the calibration with the borders, from calibration.json (TODO 8.1, ADR 0021)."""
 
 from typing import Any
 

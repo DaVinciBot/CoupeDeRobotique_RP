@@ -42,7 +42,7 @@ class Edition(Protocol):
         ...
 
     def calibration(self, side: Side) -> tuple[BorderContact, ...]:
-        """Return the borders the robot of side touches before the match, in order (ADR 0020)."""
+        """Return the borders the robot of side touches before the match, in order (ADR 0021)."""
         ...
 
 

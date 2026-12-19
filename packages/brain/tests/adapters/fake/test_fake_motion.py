@@ -15,9 +15,15 @@ import pytest_asyncio
 
 from dvb_brain.adapters.fake.clock import FakeClock
 from dvb_brain.adapters.fake.motion import FakeMotion
-from dvb_brain.domain.control import ControlSettings
 from dvb_brain.domain.geometry import Pose, Vec2
-from dvb_brain.domain.motion import MotionState, MotionStatus, MoveCommand, MoveKind, StopMode
+from dvb_brain.domain.motion import (
+    ControlSettings,
+    MotionState,
+    MotionStatus,
+    MoveCommand,
+    MoveKind,
+    StopMode,
+)
 
 # The tasks are checked after advance() instead of awaited: a broken fake fails an assertion
 # instead of hanging the test.
@@ -568,7 +574,7 @@ async def test_a_board_without_its_settings_ignores_moves(
     ignored.cancel()
     await clock.advance(0)
 
-    await motion.configure(replace(control_settings, max_speed=0.25, max_accel=0.5))
+    await motion.set_control_params(replace(control_settings, max_speed=0.25, max_accel=0.5))
     await clock.advance(0.05)
     assert last(motion).configured
 

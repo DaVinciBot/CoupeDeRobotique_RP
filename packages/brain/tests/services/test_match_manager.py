@@ -1,4 +1,4 @@
-"""The match manager and run_brain with the real services on the fake hardware (TODO 8, ADR 0020).
+"""The match manager and run_brain with the real services on the fake hardware (TODO 8, ADR 0021).
 
 The match lasts 20 s on the empty table, with an end zone drawn here. The only action of the
 strategy is a coroutine of the test, Rig.play.
@@ -27,11 +27,10 @@ from dvb_brain.app.main import run_brain
 from dvb_brain.domain.actions import ActionResult
 from dvb_brain.domain.arena import Side, Zone, ZoneKind
 from dvb_brain.domain.calibration import BorderContact, CalibrationSettings
-from dvb_brain.domain.control import ControlSettings
 from dvb_brain.domain.endgame import EndgameSettings
 from dvb_brain.domain.geometry import Pose, Vec2
 from dvb_brain.domain.match_fsm import MatchEvent, MatchState, Refused
-from dvb_brain.domain.motion import MotionState, MotionStatus, MoveKind, StopMode
+from dvb_brain.domain.motion import ControlSettings, MotionState, MotionStatus, MoveKind, StopMode
 from dvb_brain.domain.motion_plan import Border
 from dvb_brain.domain.readiness import (
     Backend,
@@ -256,7 +255,7 @@ async def test_init_sends_the_settings_then_is_ready(
     await rig.clock.advance(1.0)
 
     assert rig.status == MatchStatus(MatchState.READY, (), None)
-    assert rig.motion.settings[0] == control_settings
+    assert rig.motion.control_params[0] == control_settings
 
 
 async def test_init_is_ready_again_on_a_board_the_last_brain_left(

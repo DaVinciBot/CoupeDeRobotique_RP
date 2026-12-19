@@ -3,7 +3,7 @@
 The file is decoded at startup into SI dataclasses of the domain, which the services receive.
 For now it holds the geometry and the navigation (TODO 5.1, 5.3, ADR 0013, 0014), the avoidance
 and the MAX_ACCEL setting of the motor board it brakes at (TODO 6.1, ADR 0015), the return of the
-end of the match (TODO 7.4, ADR 0019), the match, its safety and the calibration (TODO 8, ADR 0020)
+end of the match (TODO 7.4, ADR 0019), the match, its safety and the calibration (TODO 8, ADR 0021)
 and the lifetimes of the world model (TODO 4); TODO 9.1 adds the rest.
 """
 

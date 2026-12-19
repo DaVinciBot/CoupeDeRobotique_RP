@@ -1,6 +1,6 @@
 # ADR 0011 — Ports du brain hors base roulante, et faux matériel
 
-- **Statut** : proposé ; puces de `FakeMotion` mises en accord avec l'[ADR 0003](0003-motion-protocol.md), le contrat avec la Teensy moteur ; complété par l'[ADR 0020](0020-match-and-safety.md) (`heartbeat` et `link_ok` de la carte actionneurs)
+- **Statut** : proposé ; puces de `FakeMotion` mises en accord avec l'[ADR 0003](0003-motion-protocol.md), le contrat avec la Teensy moteur ; complété par l'[ADR 0021](0021-match-and-safety.md) (`heartbeat` et `link_ok` de la carte actionneurs)
 - **Date** : 2026-11-19
 - **Cases** : [TODO 3.4 et 3.5](../TODO.md#34-autres-ports)
 

@@ -33,7 +33,7 @@ async def run_brain(
     Whatever ends it, the robot stops for good. An exception of a task puts the match in FAULT
     and goes through: the process ends (architecture, section 11.2).
 
-    One flat group (ADR 0020): a nested one would wait for its cancelled tasks before it lets an
+    One flat group (ADR 0021): a nested one would wait for its cancelled tasks before it lets an
     error through, and an action that swallows its cancellation would delay the stop.
     """
     terminated = asyncio.Event()

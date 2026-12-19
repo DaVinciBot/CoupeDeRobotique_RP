@@ -106,7 +106,7 @@ def test_forbidden_zones_are_areas_on_the_table(edition: Edition, side: Side) ->
 def test_the_calibration_gives_x_and_y_from_points_of_the_table(
     edition: Edition, side: Side
 ) -> None:
-    # Architecture 7.2: two perpendicular borders, one for each coordinate (ADR 0020)
+    # Architecture 7.2: two perpendicular borders, one for each coordinate (ADR 0021)
     contacts = edition.calibration(side)
     if not contacts:
         pytest.skip(f"{edition.id}: no contact yet")

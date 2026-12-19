@@ -1,4 +1,4 @@
-"""The calibration on the fake motor board, on the empty table (TODO 8.1, ADR 0020).
+"""The calibration on the fake motor board, on the empty table (TODO 8.1, ADR 0021).
 
 The robot starts at START_POSE of tests/conftest.py, (0.25, 0.25) facing +x; its rear is 0.1 m
 from its centre. block_pushes_after gives where the borders really are: the fake has no table.

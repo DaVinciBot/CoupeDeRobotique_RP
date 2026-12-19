@@ -10,9 +10,15 @@ import asyncio
 import math
 from dataclasses import dataclass, replace
 
-from dvb_brain.domain.control import ControlSettings
 from dvb_brain.domain.geometry import Pose, Vec2, normalize_angle, shortest_rotation
-from dvb_brain.domain.motion import MotionState, MotionStatus, MoveCommand, MoveKind, StopMode
+from dvb_brain.domain.motion import (
+    ControlSettings,
+    MotionState,
+    MotionStatus,
+    MoveCommand,
+    MoveKind,
+    StopMode,
+)
 from dvb_brain.ports.clock import Clock
 from dvb_brain.ports.watch import Watch
 
@@ -182,22 +188,13 @@ class FakeMotion:
         self._misses = 0
         self._miss = Pose(0.0, 0.0, 0.0)
         # What the board received
-        self.settings: list[ControlSettings] = []
         self.heartbeats: list[float] = []
         self.stops: list[tuple[float, StopMode]] = []
         self.moves: list[MoveCommand] = []  # one per move(); a set_max_speed resend not counted
         self.speed_changes: list[float] = []  # max_speed of each GOTO sent again
+        self.control_params: list[ControlSettings] = []
 
     # Motion port
-
-    async def configure(self, settings: ControlSettings) -> None:
-        self.settings.append(settings)
-        if self._silent:
-            return
-        self._max_speed, self._max_accel = settings.max_speed, settings.max_accel
-        self._max_angular_speed = settings.max_angular_speed
-        self._max_angular_accel = settings.max_angular_accel
-        self._configured = True
 
     async def move(self, cmd: MoveCommand) -> MotionStatus:
         if self._urgent:
@@ -268,6 +265,15 @@ class FakeMotion:
             await done
         finally:
             self._reset = None
+
+    async def set_control_params(self, settings: ControlSettings) -> None:
+        self.control_params.append(settings)
+        if not self._silent:
+            self._max_speed = settings.max_speed
+            self._max_accel = settings.max_accel
+            self._max_angular_speed = settings.max_angular_speed
+            self._max_angular_accel = settings.max_angular_accel
+            self._configured = True
 
     def status(self) -> Watch[MotionStatus]:
         return self._status

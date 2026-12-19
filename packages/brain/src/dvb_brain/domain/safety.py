@@ -1,4 +1,4 @@
-"""Failures of the motor board and of the event loop that stop the match (TODO 8.2, ADR 0020)."""
+"""Failures of the motor board and of the event loop that stop the match (TODO 8.2, ADR 0021)."""
 
 from dataclasses import dataclass
 

@@ -190,7 +190,7 @@ class Navigator:
         """Push the rear against border, then set the pose it gives (architecture 7.2).
 
         The lidar sees nothing behind: a contact more than max_error away from where the odometry
-        puts the border is something else, and the pose stays as it was (ADR 0020). ARRIVED once
+        puts the border is something else, and the pose stays as it was (ADR 0021). ARRIVED once
         the pose is set; MOTION_FAULT on a contact too early or none, when a move stops, or with
         the border too far for a push, which goes backwards, reverse_max_distance at most
         (ADR 0014); TIMEOUT at the deadline.

@@ -24,11 +24,10 @@ from dvb_brain.app.edition import Edition
 from dvb_brain.app.files import load_file
 from dvb_brain.app.main import run_brain
 from dvb_brain.domain.arena import Side
-from dvb_brain.domain.control import ControlSettings
 from dvb_brain.domain.geometry import Vec2
 from dvb_brain.domain.match_constants import parse_match_constants
 from dvb_brain.domain.match_fsm import MatchEvent, MatchState
-from dvb_brain.domain.motion import MotionState, StopMode
+from dvb_brain.domain.motion import ControlSettings, MotionState, StopMode
 from dvb_brain.domain.readiness import Backend, Hardware, MatchSetup, Profile
 from dvb_brain.domain.strategy_model import mirror_strategy, parse_strategy
 from dvb_brain.domain.world import Velocity, WorldModel

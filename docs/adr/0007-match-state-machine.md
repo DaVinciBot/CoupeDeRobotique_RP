@@ -1,6 +1,6 @@
 # ADR 0007 — Table de transitions de la machine à états du match
 
-- **Statut** : proposé ; amendé par l'[ADR 0011](0011-ports-and-fake-hardware.md) (en `FAULT`, les actionneurs sont relâchés pour de bon au lieu de prendre leur posture par défaut) et par l'[ADR 0020](0020-match-and-safety.md) (BAU toléré en `ARMED`)
+- **Statut** : proposé ; amendé par l'[ADR 0011](0011-ports-and-fake-hardware.md) (en `FAULT`, les actionneurs sont relâchés pour de bon au lieu de prendre leur posture par défaut) et par l'[ADR 0021](0021-match-and-safety.md) (BAU toléré en `ARMED`)
 - **Date** : 2026-11-13
 - **Cases** : [TODO 2.8](../TODO.md#28-machine-à-états-du-match--domainmatch_fsmpy)
 
