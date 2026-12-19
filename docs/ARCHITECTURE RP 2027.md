@@ -294,15 +294,19 @@ class MotionPort(Protocol):
     async def stop(self, mode: StopMode) -> None: ...
     def status(self) -> Watch[MotionStatus]: ...
 
-async def run_brain(ports: Ports, cfg: Config) -> None:
-    async with asyncio.TaskGroup() as tg:
-        tg.create_task(SafetyMonitor(ports, cfg).run())   # first, always
-        tg.create_task(Avoidance(ports, cfg).run())
-        tg.create_task(MatchManager(ports, cfg).run())    # owns the strategy
-        tg.create_task(Telemetry(ports, cfg).run())
+async def run_brain(ports, safety, match, services) -> None:
+    async with asyncio.TaskGroup() as tasks:
+        try:
+            tasks.create_task(match.guard(safety.run))       # first, always
+            for service in services:                         # avoidance, world model, telemetry
+                tasks.create_task(match.guard(service))
+            tasks.create_task(match.guard(match.run, tasks))  # owns the strategy
+            await terminated.wait()                          # SIGTERM or SIGINT
+        finally:
+            await halt(ports.motion, ports.actuators)        # before the group waits for anyone
 ```
 
-Une exception non prévue annule le `TaskGroup` ; le `finally` de `run_brain` envoie `stop` à la Teensy, qui s'arrêterait de toute façon sans heartbeat.
+Une exception non prévue annule le `TaskGroup` ; le `finally` de `run_brain` envoie `stop` à la Teensy, qui s'arrêterait de toute façon sans heartbeat. Le groupe est à plat, et son `finally` à l'intérieur : l'arrêt part sans attendre une tâche qui tarde à finir ([ADR 0021](adr/0021-match-and-safety.md)).
 
 ### 5.4 Bibliothèques
 
@@ -655,7 +659,7 @@ stateDiagram-v2
 
 *Machine à états du match · 9 états*
 
-Depuis `ARMED`, seul « Désarmer » est possible (retour à `READY`). Seule la tirette physique mène à `RUNNING` (RG F.6). Une panne mène à `FAULT` depuis tout état non final, pas seulement depuis `RUNNING`. `FINISHED` et `FAULT` refusent tout ; un nouveau match passe par une nouvelle exécution du brain. Table complète : [ADR 0007](adr/0007-match-state-machine.md).
+Depuis `ARMED`, seul « Désarmer » est possible (retour à `READY`). Seule la tirette physique mène à `RUNNING` (RG F.6). Une panne mène à `FAULT` depuis tout état non final, pas seulement depuis `RUNNING`. Seule exception, le BAU pressé en `ARMED` : le robot reste armé et le signale, car le règlement le tolère avant le départ (RG H.1) ; encore pressé à la tirette, il mène à `FAULT` ([ADR 0021](adr/0021-match-and-safety.md)). `FINISHED` et `FAULT` refusent tout ; un nouveau match passe par une nouvelle exécution du brain. Table complète : [ADR 0007](adr/0007-match-state-machine.md).
 
 ### 11.2 Défaillances
 
@@ -663,11 +667,12 @@ Depuis `ARMED`, seul « Désarmer » est possible (retour à `READY`). Seule la 
 | --- | --- | --- |
 | Exception non gérée dans le brain | `TaskGroup` annulé | `finally` : `STOP` + actionneurs relâchés pour de bon ([ADR 0011](adr/0011-ports-and-fake-hardware.md)), `FAULT`. systemd ne relance **pas** un match |
 | Brain figé ou Pi plantée | Plus de heartbeat depuis 200 ms | La Teensy freine, s'arrête puis coupe ses moteurs ; actionneurs en posture par défaut |
+| Boucle du brain bloquée un moment | Réveil du `SafetyMonitor` en retard de plus de 100 ms | `FAULT` dès le réveil, avant tout nouveau heartbeat |
 | Câble USB débranché | Port en erreur ou plus de statut depuis 300 ms | `FAULT` ; le lien se reconnecte tout seul, mais le match ne reprend pas (relance manuelle) |
 | Teensy redémarrée | `boot_id` du statut changé | `FAULT` définitif : pose perdue |
 | Lidar, container ou `dvb-lidar` muet | Plus de pistes depuis 300 ms | Arrêt (section 8.5) ; systemd ou Docker relance |
 | `dvb-net` planté | Plus de heartbeat sur le bus | Données extérieures ignorées ; systemd relance |
-| BAU | Puissance des drivers coupée (R1), détectée par la Teensy (R2) ; commande et intégrateurs à zéro | `FAULT` ; BAU de l'arbitre = fin du match (RG F.4.c) |
+| BAU | Puissance des drivers coupée (R1), détectée par la Teensy (R2) ; commande et intégrateurs à zéro | `FAULT`, sauf en `ARMED` (section 11.1) ; BAU de l'arbitre = fin du match (RG F.4.c) |
 | Superviseur ou Wi-Fi en panne | — | Aucun effet sur le match |
 
 Côté élec, le document d'asservissement impose déjà : BAU qui coupe la puissance mais jamais la logique (R1), détecté par la Teensy (R2), drivers à l'arrêt tant que le programme n'a pas démarré (R8), lidar hors BAU (R10).

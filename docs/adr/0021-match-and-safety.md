@@ -22,8 +22,9 @@ Un seul `TaskGroup`, **à plat** : le `SafetyMonitor` d'abord, puis les autres b
 
 À plat, parce qu'un groupe imbriqué attend ses tâches annulées avant de laisser remonter l'erreur : une action qui avale son annulation retarderait l'arrêt d'autant. Ici, la première exception réveille le corps du groupe, dont le `finally` appelle `halt` **avant** que le groupe n'attende qui que ce soit.
 
-- Une exception d'une tâche donne `FAULT` avec sa raison, puis l'arrêt, puis remonte : le processus finit (architecture, section 11.2).
+- Chaque tâche passe par `MatchManager.guard` : une exception donne `FAULT` avec sa raison, puis l'arrêt, puis remonte, et le processus finit (architecture, section 11.2). Après `FINISHED` ou `FAULT`, l'arrêt est déjà donné : elle est seulement journalisée, et le brain continue d'afficher le résultat.
 - `SIGTERM` et `SIGINT` donnent le même arrêt, et une sortie normale.
+- Une tâche qui ne finit jamais garde le processus en vie, robot arrêté : au superviseur de le tuer.
 
 ### `halt(motion, actuators)` — `services/safety.py`
 
@@ -31,7 +32,7 @@ Un seul `TaskGroup`, **à plat** : le `SafetyMonitor` d'abord, puis les autres b
 
 ### `SafetyMonitor` — `services/safety.py`
 
-Une boucle à `safety.heartbeat_period_s` (20 Hz), qui **contrôle d'abord et envoie les heartbeats ensuite**, aux deux cartes. Dans l'autre ordre, une boucle restée bloquée plus de 200 ms effacerait au réveil le `HEARTBEAT_LOST` de la Teensy, qui accepterait de nouveau un `MOVE` avant l'arrêt.
+Une boucle qui contrôle à chaque statut de la carte moteur, et au moins toutes les `safety.heartbeat_period_s` (20 Hz). À chaque statut, parce qu'une panne montrée par un seul statut, remplacé avant le prochain réveil, passerait inaperçue. À chaque période, elle **contrôle d'abord et envoie les heartbeats ensuite**, aux deux cartes. Dans l'autre ordre, une boucle restée bloquée plus de 200 ms effacerait au réveil le `HEARTBEAT_LOST` de la Teensy, qui accepterait de nouveau un `MOVE` avant l'arrêt.
 
 | Panne | Détection |
 | --- | --- |
@@ -88,7 +89,7 @@ L'ADR 0019 voulait la stratégie annulée **et terminée** avant `stop(URGENT)`.
 3. Retour à la première étape, donc entièrement dans la zone de départ (RJ D.3.b).
 
 - **Le parcours est dans l'édition** (`calibration.json`, `Edition.calibration(side)`), écrit pour un côté et mis en miroir pour l'autre. En 2027, la salle du trône ne touche que la bordure x = 3000 : le robot en sort pour toucher la bordure côté public, à l'opposé du Graal.
-- **Contrôle au contact.** `recalibrate` compare la pose de l'odométrie à celle que donnerait la bordure. Au-delà de `calibration.max_error_mm`, il rend `MOTION_FAULT` sans toucher à la pose : rien n'est vu derrière le robot, et un contact contre autre chose fausserait tout le match.
+- **Contrôle au contact.** `recalibrate(border, max_error, deadline)` pousse au plus jusqu'à la bordure vue par l'odométrie, plus `max_error`, puis compare la pose de l'odométrie à celle que donnerait la bordure. Au-delà de `calibration.max_error_mm`, ou si la poussée dépassait le recul permis, il rend `MOTION_FAULT` sans toucher à la pose : rien n'est vu derrière le robot, et un contact contre autre chose fausserait tout le match.
 - Un recalage raté laisse en `CALIBRATING`, avec la raison. L'opérateur replace le robot et relance.
 
 ### Réglages (`config/robot.json`)
@@ -114,7 +115,7 @@ Les 16 autres réglages de la carte moteur n'y sont pas : seules des valeurs de 
 
 - 9.1 lit le profil, le mode de chaque sous-système et les 17 réglages dans la config. `MAX_ACCEL` et la décélération de la zone de sécurité viennent de la même valeur, `control.max_accel_mps2`.
 - 9.2 construit les services et appelle `run_brain`. Il refuse au lancement une réserve de fin trop courte ; l'armement la refuse aussi.
-- 12.2 et 15.1 : les adaptateurs réels suivent les nouvelles méthodes des ports. Les tests de contrat du `MotionPort` les couvrent.
+- 12.2 et 15.1 : les adaptateurs réels suivent les nouvelles méthodes des ports. Les tests de contrat du `MotionPort` les couvrent. `set_control_params` et `ControlSettings` portent les noms de la branche `feat/teensy-virtuelle`, dont l'ADR 0020 décrit l'adaptateur de la Teensy moteur.
 - À valider sur le matériel :
   - marge d'arrêt, face à la durée réelle d'un `stop(URGENT)` ;
   - seuil de batterie ;
