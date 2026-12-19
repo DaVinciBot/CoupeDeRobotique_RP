@@ -1,6 +1,6 @@
 """The homologation strategy played from end to end on the fake boards (milestone B, RG I.3.b).
 
-The strategy executor plays it under the endgame, as the match manager will (TODO 8.1), and a
+The strategy executor plays it under the endgame, as the match manager does (test_match.py), and a
 task copies the statuses of the motor board into the world model, as TODO 9.2 will. No opponent:
 the avoidance is checked in the core (ADR 0015).
 """
