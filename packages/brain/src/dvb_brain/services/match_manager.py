@@ -39,6 +39,8 @@ _ANNOUNCES = 3
 _ANNOUNCE_PERIOD = 0.1  # s
 
 _PRESSED = "emergency stop pressed"
+_RUNNING = "calibration running"
+_STOPPED = "calibration stopped: put the robot back at its start"
 
 _log = logging.getLogger("match.manager")
 
@@ -72,7 +74,6 @@ class MatchManager:
         self._state = MatchState.IDLE
         self._t0: float | None = None
         self._calibrated = False
-        self._calibrating = asyncio.Lock()
         self._tasks: asyncio.TaskGroup | None = None
         self._jobs: set[asyncio.Task[None]] = set()  # of the current state
         self._status = Watch[MatchStatus](ports.clock)
@@ -97,13 +98,14 @@ class MatchManager:
             return
         motion = self._ports.motion
         while self._state is MatchState.INIT:
-            before = motion.status().get()
+            # Only a status that came after the settings tells what the board is now: the one of
+            # a board the last brain left says that it lost the heartbeats. Sent on a closed link,
+            # the settings are lost, and that board says configured all the same (ADR 0021)
+            before, sent = motion.status().get(), motion.link_ok()
             await motion.set_control_params(self._setup.control)
             await self._clock.sleep(_SEVERAL_STATUSES)
-            # Only a status that came after the settings tells what the board is now: the one of
-            # a board the last brain left says that it lost the heartbeats (ADR 0021)
             status = motion.status().get()
-            reasons = not_ready(self._readiness(None if status is before else status))
+            reasons = not_ready(self._readiness(status if sent and status is not before else None))
             if not reasons:
                 self._apply(MatchEvent.CHECKS_OK)
             elif self._state is MatchState.INIT:
@@ -112,7 +114,8 @@ class MatchManager:
     def request(self, event: MatchEvent) -> Refused | None:
         """Do what the operator asks, CALIBRATE, ARM or DISARM; Refused changes nothing.
 
-        The start comes from the cord only (RG F.6): the other events are refused.
+        CALIBRATE while a calibration runs only stops it; asked again, it starts again. The start
+        comes from the cord only (RG F.6): the other events are refused.
         """
         match event:
             case MatchEvent.CALIBRATE:
@@ -154,16 +157,19 @@ class MatchManager:
     # Requests of the operator
 
     def _calibrate(self) -> Refused | None:
-        refused = self._apply(MatchEvent.CALIBRATE, ("calibration running",))
+        # A calibration gives the robot the pose of its start: once it has left it, the operator
+        # has to put it back there first
+        running = self._state is MatchState.CALIBRATING and bool(self._jobs)
+        refused = self._apply(MatchEvent.CALIBRATE, (_STOPPED if running else _RUNNING,))
         if refused is None:
             self._calibrated = False
             self._cancel_jobs()
-            self._spawn(self._run_calibration)
+            if not running:
+                self._spawn(self._run_calibration)
         return refused
 
     async def _run_calibration(self) -> None:
-        async with self._calibrating:  # the cancelled one is over: two would fight for the robot
-            reason = await self._calibration.run()
+        reason = await self._calibration.run()
         self._calibrated = reason is None
         self._publish(() if reason is None else (reason,))
 

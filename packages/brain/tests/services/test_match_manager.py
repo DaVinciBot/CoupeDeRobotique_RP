@@ -271,6 +271,23 @@ async def test_init_is_ready_again_on_a_board_the_last_brain_left(
     assert rig.status == MatchStatus(MatchState.READY, (), None)
 
 
+async def test_init_sends_the_settings_again_once_the_link_is_open(
+    make_rig: MakeRig, fake_motion: FakeMotion
+) -> None:
+    # The port opens just after the first sending, which is lost, and the board says configured:
+    # it has the settings of the last brain
+    fake_motion.break_link()
+    rig = await make_rig()
+    await rig.clock.advance(0.1)
+    assert len(rig.motion.control_params) == 1
+    fake_motion.restore_link()
+
+    await rig.clock.advance(1.0)
+
+    assert rig.status == MatchStatus(MatchState.READY, (), None)
+    assert len(rig.motion.control_params) == 2
+
+
 async def test_init_waits_for_what_is_missing_and_shows_it(
     make_rig: MakeRig, fake_lidar: FakeLidar
 ) -> None:
@@ -347,46 +364,41 @@ async def test_a_failed_calibration_is_shown_and_can_start_again(make_rig: MakeR
     assert rig.match.request(MatchEvent.ARM) is None
 
 
-async def test_two_calibrations_never_overlap(
-    make_rig: MakeRig, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The two would fight for the robot
-    spans: list[tuple[float, float]] = []
-
-    async def slow_to_end(_calibration: Calibration) -> str | None:
-        start = clock.now()
-        try:
-            await clock.sleep(5.0)
-        finally:
-            await clock.sleep(0.5)
-            spans.append((start, clock.now()))
-
-    monkeypatch.setattr(Calibration, "run", slow_to_end)
-    rig = await make_rig()
-    await rig.clock.advance(1.0)
-
-    rig.match.request(MatchEvent.CALIBRATE)
-    await rig.clock.advance(1.0)
-    rig.match.request(MatchEvent.CALIBRATE)
-    await rig.clock.advance(10.0)
-
-    assert spans == [(1.0, 2.5), (2.5, 8.0)]
-
-
-async def test_a_calibration_can_start_again_while_it_moves(make_rig: MakeRig) -> None:
+async def test_a_calibration_asked_while_it_runs_only_stops_it(make_rig: MakeRig) -> None:
+    # The robot left its start: calibrating again from there would give it a false pose
     rig = await make_rig(CONTACTS)
-    rig.motion.block_pushes_after(0.2, 0.2)
     await rig.clock.advance(1.0)
     rig.match.request(MatchEvent.CALIBRATE)
-    await rig.clock.advance(0.6)
+    await rig.clock.advance(2.0)
     assert rig.board.state is MotionState.MOVING
+    moves = len(rig.motion.moves)
 
-    for _ in range(3):  # the last two cancel a calibration that did not start yet
+    for _ in range(2):  # the second one comes while the robot brakes
         assert rig.match.request(MatchEvent.CALIBRATE) is None
+    await rig.clock.advance(5.0)
+
+    stopped = ("calibration stopped: put the robot back at its start",)
+    assert rig.status == MatchStatus(MatchState.CALIBRATING, stopped, None)
+    assert rig.board.state is MotionState.STOPPED
+    assert (rig.board.pose.x, rig.board.pose.y) != pytest.approx((0.3, 0.25), abs=0.01)
+    assert len(rig.motion.moves) == moves
+    assert rig.match.request(MatchEvent.ARM) == Refused("pose not calibrated")
+
+
+async def test_a_stopped_calibration_can_start_again(make_rig: MakeRig) -> None:
+    rig = await make_rig(CONTACTS)
+    await rig.clock.advance(1.0)
+    rig.match.request(MatchEvent.CALIBRATE)
+    await rig.clock.advance(2.0)
+    rig.match.request(MatchEvent.CALIBRATE)
+    await rig.clock.advance(2.0)
+
+    rig.motion.block_pushes_after(0.2, 0.2)
+    assert rig.match.request(MatchEvent.CALIBRATE) is None
     await rig.clock.advance(30.0)
 
     assert rig.status == MatchStatus(MatchState.CALIBRATING, (), None)
-    assert not rig.brain.done()
+    assert rig.match.request(MatchEvent.ARM) is None
 
 
 async def test_a_calibration_forgets_the_last_one(make_rig: MakeRig) -> None:
@@ -445,6 +457,19 @@ async def test_a_cord_pulled_before_arming_starts_nothing(make_rig: MakeRig) -> 
     await rig.clock.advance(5.0)
 
     assert rig.match.state is MatchState.ARMED
+
+
+async def test_a_cord_pulled_just_after_arming_is_not_missed(make_rig: MakeRig) -> None:
+    rig = await make_rig()
+    await rig.clock.advance(1.0)
+    rig.match.request(MatchEvent.CALIBRATE)
+    await rig.clock.advance(5.0)
+
+    assert rig.match.request(MatchEvent.ARM) is None
+    rig.cord.pull()  # before any other task runs
+    await rig.clock.advance(0)
+
+    assert rig.match.state is MatchState.RUNNING
 
 
 async def test_a_cord_pulled_after_disarming_starts_nothing(make_rig: MakeRig) -> None:

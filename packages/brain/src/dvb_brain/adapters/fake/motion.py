@@ -316,6 +316,11 @@ class FakeMotion:
         self._link_ok = False
         self._silent = True
 
+    def restore_link(self) -> None:
+        """The port opens again; the board kept running, with its settings and its pose."""
+        self._link_ok = True
+        self._silent = False
+
     def lose_heartbeat(self) -> None:
         """The board went 200 ms without a heartbeat: it brakes, and ignores MOVE until one."""
         self._heartbeat_lost = True

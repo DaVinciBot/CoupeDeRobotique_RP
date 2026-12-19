@@ -430,7 +430,7 @@ async def test_set_max_speed_refuses_a_speed_the_board_would_not_apply(
     await harness.advance(0)
 
 
-async def test_configure_sends_the_settings_without_waiting(harness: MotionHarness) -> None:
+async def test_set_control_params_returns_without_waiting(harness: MotionHarness) -> None:
     await assert_returns(harness, harness.port.set_control_params(SETTINGS))
     await harness.advance(0.1)
 
@@ -438,7 +438,7 @@ async def test_configure_sends_the_settings_without_waiting(harness: MotionHarne
     assert last(harness).configured
 
 
-async def test_configure_never_raises_on_a_silent_board(harness: MotionHarness) -> None:
+async def test_set_control_params_never_raises_on_a_silent_board(harness: MotionHarness) -> None:
     harness.kill_link()
 
     await assert_returns(harness, harness.port.set_control_params(SETTINGS))

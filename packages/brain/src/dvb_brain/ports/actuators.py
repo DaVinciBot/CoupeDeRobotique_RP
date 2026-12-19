@@ -50,7 +50,11 @@ class ActuatorPort(Protocol):
         ...
 
     def link_ok(self) -> bool:
-        """Tell whether the link to the board is open (port opened, not in error)."""
+        """Tell whether the board answers: port opened, not in error, and heard lately.
+
+        Unlike the motor board, it has no status that the brain could date: a silent board must
+        show here, or the robot would arm without its actuators (TODO 8.3).
+        """
         ...
 
     def state(self, actuator_id: str) -> ActuatorState:
