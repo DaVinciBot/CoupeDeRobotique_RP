@@ -32,6 +32,20 @@
     "tolerance_mm": 20,
     "period_s": 0.5
   },
+  "match": {
+    "hard_stop_margin_s": 0.5,
+    "vbat_min_v": 14.8
+  },
+  "safety": {
+    "heartbeat_period_s": 0.05,
+    "status_timeout_s": 0.3,
+    "max_loop_lag_s": 0.1
+  },
+  "calibration": {
+    "speed_mps": 0.3,
+    "max_error_mm": 50,
+    "timeout_s": 30
+  },
   "world": {
     "lidar_tracks_ttl_s": 0.3,
     "remote_ttl_s": 0.3,
@@ -55,6 +69,10 @@
     "endgame.speed_mps",
     "endgame.angular_speed_dps",
     "endgame.tolerance_mm",
-    "endgame.period_s"
+    "endgame.period_s",
+    "match.hard_stop_margin_s",
+    "match.vbat_min_v",
+    "calibration.speed_mps",
+    "calibration.max_error_mm"
   ]
 }

@@ -3,8 +3,8 @@
 The file is decoded at startup into SI dataclasses of the domain, which the services receive.
 For now it holds the geometry and the navigation (TODO 5.1, 5.3, ADR 0013, 0014), the avoidance
 and the MAX_ACCEL setting of the motor board it brakes at (TODO 6.1, ADR 0015), the return of the
-end of the match (TODO 7.4, ADR 0019) and the lifetimes of the world model (TODO 4); TODO 9.1
-adds the rest.
+end of the match (TODO 7.4, ADR 0019), the match, its safety and the calibration (TODO 8, ADR 0020)
+and the lifetimes of the world model (TODO 4); TODO 9.1 adds the rest.
 """
 
 from dataclasses import dataclass
@@ -12,10 +12,13 @@ from typing import Annotated, Literal
 
 import msgspec
 
+from dvb_brain.domain.calibration import CalibrationSettings
 from dvb_brain.domain.decoding import Id, NonNegative, Positive, decode_json, field_error
 from dvb_brain.domain.endgame import EndgameSettings
 from dvb_brain.domain.navmap import NavigationSettings
+from dvb_brain.domain.readiness import MatchSettings
 from dvb_brain.domain.robot import RobotGeometry
+from dvb_brain.domain.safety import SafetySettings
 from dvb_brain.domain.safety_zone import AvoidanceSettings
 from dvb_brain.domain.units import deg_to_rad, mm_to_m
 from dvb_brain.domain.world import WorldLifetimes
@@ -27,6 +30,9 @@ class RobotConfig:
     navigation: NavigationSettings
     avoidance: AvoidanceSettings
     endgame: EndgameSettings
+    match: MatchSettings
+    safety: SafetySettings
+    calibration: CalibrationSettings
     world: WorldLifetimes
     # Fields whose value is not known yet, e.g. "geometry.radius_mm": TODO 9.1 refuses them in
     # the match profile.
@@ -59,6 +65,19 @@ def parse_robot_config(data: bytes) -> RobotConfig:
             angular_speed=deg_to_rad(raw.endgame.angular_speed_dps),
             tolerance=mm_to_m(raw.endgame.tolerance_mm),
             period=raw.endgame.period_s,
+        ),
+        match=MatchSettings(
+            hard_stop_margin=raw.match.hard_stop_margin_s, vbat_min=raw.match.vbat_min_v
+        ),
+        safety=SafetySettings(
+            heartbeat_period=raw.safety.heartbeat_period_s,
+            status_timeout=raw.safety.status_timeout_s,
+            max_loop_lag=raw.safety.max_loop_lag_s,
+        ),
+        calibration=CalibrationSettings(
+            speed=raw.calibration.speed_mps,
+            max_error=mm_to_m(raw.calibration.max_error_mm),
+            timeout=raw.calibration.timeout_s,
         ),
         world=WorldLifetimes(
             lidar_tracks=raw.world.lidar_tracks_ttl_s,
@@ -98,7 +117,7 @@ def _check_field(raw: _RobotFile, at: str, path: str) -> None:
 
 
 # Schema of robot.json: lengths in mm, angles in degrees, times in s, speeds in m/s,
-# accelerations in m/s².
+# accelerations in m/s², voltages in V.
 
 _PositiveInt = Annotated[int, msgspec.Meta(ge=1)]
 
@@ -142,6 +161,23 @@ class _EndgameSection(msgspec.Struct, forbid_unknown_fields=True):
     period_s: Positive
 
 
+class _MatchSection(msgspec.Struct, forbid_unknown_fields=True):
+    hard_stop_margin_s: Positive
+    vbat_min_v: Positive
+
+
+class _SafetySection(msgspec.Struct, forbid_unknown_fields=True):
+    heartbeat_period_s: Positive
+    status_timeout_s: Positive
+    max_loop_lag_s: Positive
+
+
+class _CalibrationSection(msgspec.Struct, forbid_unknown_fields=True):
+    speed_mps: Positive
+    max_error_mm: Positive
+    timeout_s: Positive
+
+
 class _WorldSection(msgspec.Struct, forbid_unknown_fields=True):
     lidar_tracks_ttl_s: Positive
     remote_ttl_s: Positive
@@ -156,5 +192,8 @@ class _RobotFile(msgspec.Struct, forbid_unknown_fields=True):
     navigation: _NavigationSection
     control: _ControlSection
     endgame: _EndgameSection
+    match: _MatchSection
+    safety: _SafetySection
+    calibration: _CalibrationSection
     world: _WorldSection
     provisional: list[Id] = []

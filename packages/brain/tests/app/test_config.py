@@ -8,10 +8,13 @@ import pytest
 
 from dvb_brain.app.config import parse_robot_config
 from dvb_brain.app.files import load_file
+from dvb_brain.domain.calibration import CalibrationSettings
 from dvb_brain.domain.decoding import SchemaError
 from dvb_brain.domain.endgame import EndgameSettings
 from dvb_brain.domain.navmap import NavigationSettings
+from dvb_brain.domain.readiness import MatchSettings
 from dvb_brain.domain.robot import RobotGeometry
+from dvb_brain.domain.safety import SafetySettings
 from dvb_brain.domain.safety_zone import AvoidanceSettings
 from dvb_brain.domain.world import WorldLifetimes
 
@@ -48,6 +51,9 @@ def valid_document() -> dict[str, Any]:
             "tolerance_mm": 30,
             "period_s": 0.25,
         },
+        "match": {"hard_stop_margin_s": 0.6, "vbat_min_v": 15},
+        "safety": {"heartbeat_period_s": 0.04, "status_timeout_s": 0.25, "max_loop_lag_s": 0.08},
+        "calibration": {"speed_mps": 0.2, "max_error_mm": 40, "timeout_s": 25},
         "world": {
             "lidar_tracks_ttl_s": 0.25,
             "remote_ttl_s": 0.5,
@@ -110,6 +116,16 @@ def test_parse_robot_config_gives_the_endgame_in_si_at_max_accel() -> None:
     )
 
 
+def test_parse_robot_config_gives_the_match_safety_and_calibration_in_si() -> None:
+    config = parse_robot_config(encode(valid_document()))
+
+    assert config.match == MatchSettings(hard_stop_margin=0.6, vbat_min=15.0)
+    assert config.safety == SafetySettings(
+        heartbeat_period=0.04, status_timeout=0.25, max_loop_lag=0.08
+    )
+    assert config.calibration == CalibrationSettings(speed=0.2, max_error=0.04, timeout=25.0)
+
+
 def test_parse_robot_config_keeps_the_provisional_fields() -> None:
     document = valid_document()
     document["provisional"] = [
@@ -160,6 +176,21 @@ def test_parse_robot_config_refuses_a_provisional_field_that_does_not_exist(
         ),
         (("world", "remote_ttl_s"), -1, "$.world.remote_ttl_s: Expected `float` > 0.0, got -1"),
         (("world", "colour"), "red", "$.world: Object contains unknown field `colour`"),
+        (
+            ("match", "hard_stop_margin_s"),
+            0,
+            "$.match.hard_stop_margin_s: Expected `float` > 0.0, got 0",
+        ),
+        (
+            ("safety", "status_timeout_s"),
+            0,
+            "$.safety.status_timeout_s: Expected `float` > 0.0, got 0",
+        ),
+        (
+            ("calibration", "max_error_mm"),
+            -5,
+            "$.calibration.max_error_mm: Expected `float` > 0.0, got -5",
+        ),
         (("geometry", "radius_mm"), 0, "$.geometry.radius_mm: Expected `float` > 0.0, got 0"),
         (("geometry", "rear_mm"), 0, "$.geometry.rear_mm: Expected `float` > 0.0, got 0"),
         (
@@ -294,4 +325,26 @@ def test_robot_config_gives_a_provisional_endgame() -> None:
         "endgame.angular_speed_dps",
         "endgame.tolerance_mm",
         "endgame.period_s",
+    } <= config.provisional
+
+
+def test_robot_config_gives_the_safety_thresholds_of_the_architecture() -> None:
+    config = load_file(ROBOT_CONFIG, parse_robot_config)
+
+    # Architecture, sections 6.1 and 11.2: 20 Hz, 300 ms without a status; TODO 8.2: 100 ms late
+    assert config.safety.heartbeat_period == 0.05
+    assert config.safety.status_timeout == 0.3
+    assert config.safety.max_loop_lag == 0.1
+
+
+def test_robot_config_gives_provisional_match_and_calibration_settings() -> None:
+    config = load_file(ROBOT_CONFIG, parse_robot_config)
+
+    assert config.match == MatchSettings(hard_stop_margin=0.5, vbat_min=14.8)
+    assert config.calibration == CalibrationSettings(speed=0.3, max_error=0.05, timeout=30.0)
+    assert {
+        "match.hard_stop_margin_s",
+        "match.vbat_min_v",
+        "calibration.speed_mps",
+        "calibration.max_error_mm",
     } <= config.provisional
