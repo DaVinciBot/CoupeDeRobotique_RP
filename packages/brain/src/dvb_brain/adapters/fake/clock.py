@@ -50,6 +50,13 @@ class FakeClock:
         heapq.heappush(self._sleepers, (deadline_ns, next(self._order), future))
         await future
 
+    def block(self, dt: float) -> None:
+        """Let dt seconds go by while no task runs, as when a call blocks the event loop.
+
+        The sleepers whose deadline went by wake late, at the next advance().
+        """
+        self._now_ns += _to_ns(dt)
+
     async def advance(self, dt: float) -> None:
         """Move the time dt seconds forward and wake the sleepers in deadline order.
 
@@ -62,7 +69,7 @@ class FakeClock:
         await _settle()  # a task created just before sleeps from the time before the jump
         while self._sleepers and self._sleepers[0][0] <= target_ns:
             deadline_ns, _, future = heapq.heappop(self._sleepers)
-            self._now_ns = deadline_ns
+            self._now_ns = max(self._now_ns, deadline_ns)  # already past after block()
             if not future.done():  # a cancelled sleeper leaves a cancelled future
                 future.set_result(None)
             await _settle()

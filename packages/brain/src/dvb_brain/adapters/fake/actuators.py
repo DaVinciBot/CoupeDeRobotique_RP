@@ -39,6 +39,8 @@ class FakeActuators:
         self._moves: dict[str, _Move] = {}
         self._waiting: set[str] = set()
         self._released_for_good = False
+        self._link_ok = True
+        self.heartbeats: list[float] = []
         self.releases: list[tuple[float, bool]] = []  # (time, final) of each release_all
         self.commands: list[tuple[str, str]] = []  # (actuator, position) of each command()
 
@@ -78,6 +80,12 @@ class FakeActuators:
         self._moves.clear()
         self.releases.append((self._clock.now(), final))
 
+    async def heartbeat(self) -> None:
+        self.heartbeats.append(self._clock.now())
+
+    def link_ok(self) -> bool:
+        return self._link_ok
+
     def state(self, actuator_id: str) -> ActuatorState:
         self._duration(actuator_id)
         move = self._moves.get(actuator_id)
@@ -92,6 +100,10 @@ class FakeActuators:
         if name not in self._sensors:
             raise ValueError(f"unknown sensor: {name}")
         return self._sensors[name]
+
+    def break_link(self) -> None:
+        """The port is in error, as with the cable pulled out."""
+        self._link_ok = False
 
     def _duration(self, actuator_id: str) -> float:
         if actuator_id not in self._durations:
