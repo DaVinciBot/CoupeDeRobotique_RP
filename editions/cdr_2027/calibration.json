@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "kind": "cdr.calibration",
+  "side": "blue",
+  "contacts": [
+    { "border": "x_max", "approach": { "x_mm": 2750, "y_mm": 1000 } },
+    { "border": "y_min", "approach": { "x_mm": 2750, "y_mm": 300 } }
+  ]
+}

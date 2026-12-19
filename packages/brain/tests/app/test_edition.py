@@ -9,6 +9,7 @@ from shapely import Polygon, box
 
 from dvb_brain.app.edition import EditionError, load_edition
 from dvb_brain.domain.arena import Arena, Side, Zone, ZoneKind
+from dvb_brain.domain.calibration import BorderContact
 from dvb_brain.domain.decoding import SchemaError
 from dvb_brain.domain.match_rules import MatchRules
 from dvb_brain.domain.scoring import Scoring
@@ -43,6 +44,9 @@ class FakeEdition:
     def register_actions(self, registry: ActionRegistry) -> None:
         pass
 
+    def calibration(self, side: Side) -> tuple[BorderContact, ...]:
+        return ()
+
 
 def install_edition(monkeypatch: pytest.MonkeyPatch, name: str, load: Callable[[], object]) -> None:
     """Make editions.<name> importable, with this load() function."""
@@ -74,6 +78,7 @@ def test_template_loads() -> None:
     registry = ActionRegistry()
     edition.register_actions(registry)
     assert registry.types() == {"wait", "noop"}  # the template has no action of its own
+    assert edition.calibration(Side.BLUE) == ()
 
 
 def test_unknown_edition_is_named() -> None:

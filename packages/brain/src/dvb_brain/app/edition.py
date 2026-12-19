@@ -8,7 +8,8 @@ that reads its files and returns its Edition; nothing is read at import.
 import importlib
 from typing import Protocol, runtime_checkable
 
-from dvb_brain.domain.arena import Arena
+from dvb_brain.domain.arena import Arena, Side
+from dvb_brain.domain.calibration import BorderContact
 from dvb_brain.domain.match_rules import MatchRules
 from dvb_brain.domain.scoring import Scoring
 from dvb_brain.domain.symmetry import check_symmetry
@@ -17,7 +18,7 @@ from dvb_brain.services.actions import ActionRegistry
 
 @runtime_checkable
 class Edition(Protocol):
-    """Theme of a year: table, scoring table, game rules and game actions.
+    """Theme of a year: table, scoring table, game rules, game actions and calibration.
 
     The interface grows with the core (ADR 0006): sim_elements comes with the simulation
     (TODO 11.1).
@@ -38,6 +39,10 @@ class Edition(Protocol):
 
     def register_actions(self, registry: ActionRegistry) -> None:
         """Register the game actions of the edition, next to wait and noop (ADR 0017)."""
+        ...
+
+    def calibration(self, side: Side) -> tuple[BorderContact, ...]:
+        """Return the borders the robot of side touches before the match, in order (ADR 0020)."""
         ...
 
 
