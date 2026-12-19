@@ -1,6 +1,6 @@
 # ADR 0019 — Fin de match
 
-- **Statut** : proposé ; s'écarte de l'[architecture, section 9.2](../ARCHITECTURE%20RP%202027.md#92-ce-que-fixe-la-stratégie-ce-que-décide-le-code) et de la TODO 7.4 sur le moment du lâcher ; complète l'[ADR 0014](0014-motion-plan-navigator.md) (`Navigator.path_to`)
+- **Statut** : proposé ; s'écarte de l'[architecture, section 9.2](../ARCHITECTURE%20RP%202027.md#92-ce-que-fixe-la-stratégie-ce-que-décide-le-code) et de la TODO 7.4 sur le moment du lâcher ; complète l'[ADR 0014](0014-motion-plan-navigator.md) (`Navigator.path_to`) ; amendé par l'[ADR 0020](0020-match-and-safety.md) (le minuteur de fin n'attend pas l'annulation de la stratégie)
 - **Date** : 2026-12-06
 - **Cases** : [TODO 7.4](../TODO.md#74-fin-de-match--servicesendgamepy)
 

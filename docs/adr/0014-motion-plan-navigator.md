@@ -1,6 +1,6 @@
 # ADR 0014 — Découpage des mouvements et Navigator
 
-- **Statut** : proposé ; amende l'[ADR 0006](0006-edition-interface.md) (`forbidden_zones` prend le côté), l'[ADR 0008](0008-brain-layers.md) (`ports/` contient aussi l'attente avec échéance) et l'[architecture, sections 5.3, 5.5 et 9.4](../ARCHITECTURE%20RP%202027.md#94-modes-et-timeouts)
+- **Statut** : proposé ; amende l'[ADR 0006](0006-edition-interface.md) (`forbidden_zones` prend le côté), l'[ADR 0008](0008-brain-layers.md) (`ports/` contient aussi l'attente avec échéance) et l'[architecture, sections 5.3, 5.5 et 9.4](../ARCHITECTURE%20RP%202027.md#94-modes-et-timeouts) ; amendé par l'[ADR 0020](0020-match-and-safety.md) (`recalibrate` contrôle la pose au contact, `set_pose`)
 - **Date** : 2026-11-26
 - **Cases** : [TODO 5.3](../TODO.md#53-chemin--mouvements--domainmotion_planpy), [TODO 5.4](../TODO.md#54-service-navigator--servicesnavigatorpy)
 
