@@ -1,15 +1,16 @@
-"""The match manager with the real services on the fake hardware (TODO 8.1, ADR 0020).
+"""The match manager and run_brain with the real services on the fake hardware (TODO 8, ADR 0020).
 
 The match lasts 20 s on the empty table, with an end zone drawn here. The only action of the
-strategy is a coroutine of the test, Rig.play. The SafetyMonitor runs next to the manager, as in
-run_brain.
+strategy is a coroutine of the test, Rig.play.
 """
 
 import asyncio
 import math
-from collections.abc import AsyncIterator, Awaitable, Callable
+import signal
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any
 
 import pytest
@@ -22,6 +23,7 @@ from dvb_brain.adapters.fake.lidar import FakeLidar
 from dvb_brain.adapters.fake.motion import FakeMotion
 from dvb_brain.adapters.fake.remote_vision import FakeRemoteVision
 from dvb_brain.adapters.fake.start_switch import FakeStartSwitch
+from dvb_brain.app.main import run_brain
 from dvb_brain.domain.actions import ActionResult
 from dvb_brain.domain.arena import Side, Zone, ZoneKind
 from dvb_brain.domain.calibration import BorderContact, CalibrationSettings
@@ -174,6 +176,7 @@ async def make_rig(
     async def make(
         contacts: tuple[BorderContact, ...] = (),
         strategy: Strategy = STRATEGY,
+        services: tuple[Callable[[], Coroutine[Any, Any, None]], ...] = (),
         **setup: Any,
     ) -> Rig:
         async def play(ctx: ActionContext, action: Action) -> ActionResult:
@@ -220,11 +223,6 @@ async def make_rig(
         safety = SafetySettings(heartbeat_period=0.05, max_loop_lag=0.1, status_timeout=0.3)
         monitor = SafetyMonitor(fake_motion, fake_actuators, clock, manager, safety)
 
-        async def brain() -> None:
-            async with asyncio.TaskGroup() as tasks:
-                tasks.create_task(manager.guard(monitor.run))
-                await manager.guard(manager.run, tasks)
-
         rig = Rig(
             clock,
             fake_motion,
@@ -233,7 +231,7 @@ async def make_rig(
             fake_start_switch,
             fake_remote_vision,
             manager,
-            asyncio.create_task(brain()),
+            asyncio.create_task(run_brain(ports, monitor, manager, services)),
         )
         brains.append(rig.brain)
         return rig
@@ -350,7 +348,33 @@ async def test_a_failed_calibration_is_shown_and_can_start_again(make_rig: MakeR
     assert rig.match.request(MatchEvent.ARM) is None
 
 
-async def test_a_second_calibration_waits_for_the_first_one_to_be_over(make_rig: MakeRig) -> None:
+async def test_two_calibrations_never_overlap(
+    make_rig: MakeRig, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The two would fight for the robot
+    spans: list[tuple[float, float]] = []
+
+    async def slow_to_end(_calibration: Calibration) -> str | None:
+        start = clock.now()
+        try:
+            await clock.sleep(5.0)
+        finally:
+            await clock.sleep(0.5)
+            spans.append((start, clock.now()))
+
+    monkeypatch.setattr(Calibration, "run", slow_to_end)
+    rig = await make_rig()
+    await rig.clock.advance(1.0)
+
+    rig.match.request(MatchEvent.CALIBRATE)
+    await rig.clock.advance(1.0)
+    rig.match.request(MatchEvent.CALIBRATE)
+    await rig.clock.advance(10.0)
+
+    assert spans == [(1.0, 2.5), (2.5, 8.0)]
+
+
+async def test_a_calibration_can_start_again_while_it_moves(make_rig: MakeRig) -> None:
     rig = await make_rig(CONTACTS)
     rig.motion.block_pushes_after(0.2, 0.2)
     await rig.clock.advance(1.0)
@@ -358,8 +382,7 @@ async def test_a_second_calibration_waits_for_the_first_one_to_be_over(make_rig:
     await rig.clock.advance(0.6)
     assert rig.board.state is MotionState.MOVING
 
-    # While it moves, then twice in a row: the two would fight for the robot
-    for _ in range(3):
+    for _ in range(3):  # the last two cancel a calibration that did not start yet
         assert rig.match.request(MatchEvent.CALIBRATE) is None
     await rig.clock.advance(30.0)
 
@@ -633,3 +656,103 @@ async def test_a_fault_after_the_end_changes_nothing(make_rig: MakeRig) -> None:
 
     assert not rig.match.fault("too late")
     assert rig.status == MatchStatus(MatchState.FINISHED, (), t0)
+
+
+# run_brain (app/main.py)
+
+
+async def stubborn(clock: FakeClock) -> None:
+    """Swallow the cancellation and go on for 5 s."""
+    with suppress(asyncio.CancelledError):
+        await clock.sleep(1000.0)
+    await clock.sleep(5.0)
+
+
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
+async def test_a_signal_stops_the_robot_and_ends_the_brain_cleanly(
+    make_rig: MakeRig, signum: signal.Signals
+) -> None:
+    rig = await make_rig()
+    await rig.start()
+    await rig.clock.advance(1.0)
+    assert rig.board.state is MotionState.MOVING
+
+    signal.raise_signal(signum)
+    async with asyncio.timeout(5.0):  # on the real clock: the event loop reads the signal
+        await rig.brain
+
+    rig.assert_halted(rig.clock.now())
+    assert signal.getsignal(signum) in (signal.SIG_DFL, signal.default_int_handler)
+
+
+async def test_a_service_that_fails_stops_the_robot_before_the_others_are_over(
+    make_rig: MakeRig, clock: FakeClock
+) -> None:
+    async def failing() -> None:
+        await clock.sleep(15.0)
+        raise OSError("broken socket")
+
+    rig = await make_rig(services=(partial(stubborn, clock), failing))
+    t0 = await rig.start()
+    assert t0 < 15.0
+
+    await rig.clock.advance(15.0 - t0)
+    assert rig.status == MatchStatus(MatchState.FAULT, ("OSError: broken socket",), t0)
+    assert rig.motion.stops[-1] == (15.0, StopMode.URGENT)
+    assert rig.actuators.releases[-1] == (15.0, True)
+    assert not rig.brain.done()
+
+    await rig.clock.advance(5.0)
+    error = rig.brain.exception()
+    assert isinstance(error, ExceptionGroup)
+    assert error.subgroup(OSError) is not None
+
+
+async def test_a_service_that_fails_after_the_end_is_only_logged(
+    make_rig: MakeRig, clock: FakeClock
+) -> None:
+    async def failing() -> None:
+        await clock.sleep(60.0)
+        raise OSError("broken socket")
+
+    rig = await make_rig(services=(failing,))
+    t0 = await rig.start()
+
+    await rig.clock.advance(60.0)
+
+    assert rig.status == MatchStatus(MatchState.FINISHED, (), t0)
+    assert not rig.brain.done()  # it still shows the result
+
+
+async def test_the_end_of_the_brain_releases_the_actuators_even_if_the_stop_fails(
+    make_rig: MakeRig, fake_motion: FakeMotion, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken_stop(mode: StopMode) -> None:
+        raise OSError("broken adapter")
+
+    rig = await make_rig()
+    await rig.clock.advance(1.0)
+    monkeypatch.setattr(fake_motion, "stop", broken_stop)
+
+    rig.brain.cancel()
+    await rig.clock.advance(0)
+
+    assert rig.brain.done()
+    assert rig.actuators.releases == [(1.0, True)]
+
+
+async def test_the_end_of_the_brain_stops_the_robot_without_waiting_for_anyone(
+    make_rig: MakeRig, clock: FakeClock
+) -> None:
+    rig = await make_rig(services=(partial(stubborn, clock),))
+    await rig.start()
+    await rig.clock.advance(1.0)
+    now = rig.clock.now()
+
+    rig.brain.cancel()
+    await rig.clock.advance(0.1)
+    rig.assert_halted(now)
+    assert not rig.brain.done()
+
+    await rig.clock.advance(5.0)
+    assert rig.brain.cancelled()
